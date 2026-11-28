@@ -8,7 +8,7 @@ import type { Deps } from "./context.js";
 import { uploadDefaultBranch } from "./toss.js";
 
 /**
- * Slack `@pipeline 콘솔 …` → 앱인토스 콘솔 MCP 작업.
+ * Slack `@파피 콘솔 …` → 앱인토스 콘솔 MCP 작업.
  * 조회는 바로 답하고, 바뀌는 작업은 계획을 보여 준 뒤 [실행] 버튼을 눌러야 한다.
  * 확인 대기 중인 작업은 메모리에만 둔다 (봇이 재시작되면 버튼이 만료된다).
  */
