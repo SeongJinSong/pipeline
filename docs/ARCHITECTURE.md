@@ -15,7 +15,7 @@
 Slack (mujuhoney)
   │  Socket Mode
   ▼
-pipeline 봇 (Node 22, 이 레포)
+파피 = pipeline 봇 (Node 22, 이 레포)
   ├─ src/slack/app.ts        /newapp, /apps, @멘션, 배포·닫기 버튼, 권한 확인
   ├─ src/flows/launch.ts     아이디어 → 스펙 → 레포 → 채널 → Vercel → AWS 설정 → 첫 MVP
   ├─ src/flows/change.ts     요구사항 → 브랜치 → 에이전트 → PR → 프리뷰 → 승인/머지
@@ -74,7 +74,7 @@ infra/bootstrap/             AWS 1회 설정: GitHub OIDC, 배포 역할, tfstat
 | 앱인토스 main 번들 | [배포] 머지 후 | 봇 서버. 출시하기는 콘솔에서 사람 |
 | 앱인토스 콘솔 작업 | Slack `@파피 콘솔 …` | 봇 서버 `claude -p` + 콘솔 MCP (조회 바로, 바뀌는 작업은 [실행] 후) |
 
-AWS 자격증명은 pipeline 봇에 두지 않습니다. 봇은 앱 레포에 역할 ARN 같은 **변수**만 넣고, 실제 AWS 접근은 GitHub Actions가 OIDC로 짧게 받아서 합니다.
+AWS 자격증명은 파피(pipeline 봇)에 두지 않습니다. 봇은 앱 레포에 역할 ARN 같은 **변수**만 넣고, 실제 AWS 접근은 GitHub Actions가 OIDC로 짧게 받아서 합니다.
 
 ## 다음 단계 후보
 

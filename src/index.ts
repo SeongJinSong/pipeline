@@ -43,5 +43,5 @@ const app = createSlackApp(
 
 await app.start();
 console.log(
-  `⚡ 파피가 Slack(Socket Mode)에 연결됐어요.${reviewerEnabled(config) ? " 리비(리뷰어, Codex)도 켜졌어요." : ""}`,
+  `⚡ 파피(pipeline 봇)가 Slack(Socket Mode)에 연결됐어요.${reviewerEnabled(config) ? " 리비(리뷰어, Codex)도 켜졌어요." : ""}`,
 );

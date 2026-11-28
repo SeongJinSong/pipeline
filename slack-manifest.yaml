@@ -5,7 +5,7 @@ display_information:
   background_color: "#111827"
 features:
   bot_user:
-    display_name: 파피
+    display_name: 파피 # mujuhoney 앱은 표시 이름 파피, 사용자 이름 papi
     always_online: true
   slash_commands:
     - command: /newapp
@@ -33,6 +33,7 @@ oauth_config:
       - channels:read
       - chat:write
       - commands
+      - files:read
       - im:write
       - reactions:write
       - users:read
