@@ -85,6 +85,14 @@ upbit-cc / upbit-cdx 에서 쓰던 "이슈가 원장, PR마다 계획 문서, Pr
 - **Project 보드**: `/newapp` 때 앱 이름으로 레포에 연결된 보드를 만들고 이슈·PR을 In Progress 로 넣어요. 머지되면 GitHub 기본 워크플로가 Done 으로 옮겨요. 개인 계정 Project 는 fine-grained PAT 로 못 만들어서 classic PAT(scope `project`, `repo`)를 `GITHUB_PROJECT_TOKEN` 에 넣어야 해요. 없으면 보드만 건너뛰어요.
 - 이슈 생성은 `GITHUB_TOKEN` 에 **Issues: Read and write** 권한이 필요해요. 권한이 없으면 이슈 없이 `docs/plans/change-<번호>-*.md` 로 진행해요.
 
+### pipeline 레포 자체의 작업 관리
+
+이 레포도 earnandrich 와 같은 방식으로 관리해요 (2026-11-28, #17). 규칙 전체는 [AGENTS.md](AGENTS.md).
+
+- **이슈**: "작업" 폼 하나(근거·범위·완료 기준·위험도·영역·선행). 라벨은 위험도 `risk:red` / `risk:yellow` / `risk:white`, 영역 `area:bot` / `area:reviewer` / `area:toss` / `area:infra` / `area:repo`, 막히면 `blocked`.
+- **PR**: 한 이슈 → 한 브랜치 → 한 PR. 본문에 `Closes #이슈`, 검증, 배포 영향. CI(`npm run check` = 타입 검사 + 테스트)가 PR 마다 돌아요.
+- **보드**: 레포에 연결된 Project ["pipeline" #4](https://github.com/users/SeongJinSong/projects/4) (Todo → In Progress → Done). 열린 이슈 요약은 [docs/plans/active/issues.md](docs/plans/active/issues.md).
+
 ## 앱인토스 (토스 미니앱)
 
 PRD에서 "앱인토스로 내자", "토스 미니앱으로" 처럼 말하면 스펙의 배포 대상이 `toss` 가 되고, 같은 Next.js 앱을 웹(Vercel)과 토스 앱 미니앱 둘 다로 내요. 방식은 공식 CLI(`@apps-in-toss/web-framework` 의 `ait`)를 따라요. 근거 문서: [미니앱 테스트하기(CI/CD 명령어)](https://developers-apps-in-toss.toss.im/guide/operation/toss.md), [미니앱 등록하기](https://developers-apps-in-toss.toss.im/guide/operation/console-workspace.md), [서버 API(mTLS)](https://developers-apps-in-toss.toss.im/documentation/integration/server-api.md).
@@ -126,6 +134,5 @@ PRD에서 "앱인토스로 내자", "토스 미니앱으로" 처럼 말하면 �
 ## 개발
 
 ```bash
-npm run typecheck
-npm test
+npm run check   # 타입 검사 + 테스트 (CI와 같음)
 ```
