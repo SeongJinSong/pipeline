@@ -14,18 +14,23 @@ import { SerialQueue } from "../src/util/serial.js";
 /** 로컬 bare 레포를 원격처럼 쓰는 가짜 GitHub */
 function fakeGitHub(remote: string) {
   const prs: Array<{ number: number; head: string; state: string; body?: string }> = [];
-  const issues: Array<{ number: number; title: string; body: string; state: string; comments: string[] }> = [];
+  const issues: Array<{ number: number; title: string; body: string; state: string; comments: string[]; labels: string[] }> = [];
+  const labels: string[] = [];
   const board: Array<{ number: number; status?: string }> = [];
   return {
     prs,
     issues,
     board,
+    labels,
     failIssues: false,
-    async createIssue(this: { failIssues: boolean }, _repo: string, title: string, body: string) {
+    async ensureLabel(_repo: string, name: string) {
+      if (!labels.includes(name)) labels.push(name);
+    },
+    async createIssue(this: { failIssues: boolean }, _repo: string, title: string, body: string, issueLabels: string[] = []) {
       if (this.failIssues) throw Object.assign(new Error("Resource not accessible by personal access token"), { status: 403 });
       // 이슈와 PR 은 번호를 공유한다 (GitHub 과 같게)
       const number = issues.length + prs.length + 1;
-      issues.push({ number, title, body, state: "open", comments: [] });
+      issues.push({ number, title, body, state: "open", comments: [], labels: issueLabels });
       return number;
     },
     async commentIssue(_repo: string, n: number, body: string) {
@@ -267,6 +272,12 @@ describe("요구사항 → PR → 승인 흐름", () => {
     let change = deps.store.getOpenChangeByThread(app.id, "T5")!;
     expect(change.issue_number).toBe(1);
     expect(gh.issues[0].title).toBe("로그인 페이지 추가");
+    // "로그인" 은 🔴: 라벨을 먼저 만들고 이슈·PR·계획 문서·Slack 에 위험도를 남긴다
+    expect(gh.labels).toEqual(["slack-request", "risk:red"]);
+    expect(gh.issues[0].labels).toEqual(["slack-request", "risk:red"]);
+    expect(gh.issues[0].body).toContain("risk:red");
+    expect(gh.prs[0].body).toContain("🔴");
+    expect(posts.some((p) => p.text.includes("🔴"))).toBe(true);
     expect(change.pr_number).toBe(2);
     const plan = `docs/plans/issue-1-${change.branch.replace(/^pipeline\/\d+-/, "")}.md`;
     expect(gh.prs[0].body).toContain("Closes #1");
@@ -278,6 +289,7 @@ describe("요구사항 → PR → 승인 흐름", () => {
     ]);
     const doc1 = (await exec("git", ["show", `${change.branch}:${plan}`], { cwd: remote })).stdout;
     expect(doc1).toContain("- Issue: #1");
+    expect(doc1).toContain("- 위험도: 🔴");
     expect(doc1).toContain("## 범위와 결정");
     const msg = (await exec("git", ["log", "-1", "--format=%B", change.branch], { cwd: remote })).stdout;
     expect(msg).toContain("Refs #1");
