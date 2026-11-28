@@ -228,7 +228,7 @@ export function createSlackApp(
     deps.queue.run(`draft-${draftId}`, () => reviseDraft(full, draftId, { userId, message })).catch(fail("revise"));
 
   /**
-   * @pipeline 멘션
+   * @파피 멘션
    * - PRD 스레드 안: PRD 수정
    * - 앱 채널: 요구사항 → 코드 수정 (그 메시지 아래 스레드, 같은 스레드면 같은 PR)
    * - 그 밖의 채널: 새 앱 아이디어로 PRD 를 만들지 먼저 묻는다 → [PRD 만들기]를 누르면 그 스레드에서 PRD 시작
@@ -278,7 +278,7 @@ export function createSlackApp(
     }
 
     if (!text) {
-      await reply("새 앱 아이디어를 같이 적어주세요. 예: `@pipeline 동네 러닝 크루 모집 앱`");
+      await reply("새 앱 아이디어를 같이 적어주세요. 예: `@파피 동네 러닝 크루 모집 앱`");
       return;
     }
     // 바로 PRD 를 만들지 않고 먼저 묻는다 (서버·콘솔 확인 같은 다른 요청이 PRD 로 빠지지 않게)
