@@ -87,6 +87,16 @@ export function slackNotifier(client: WebClient): Notifier {
         .catch(() => undefined);
       await client.conversations.archive({ channel });
     },
+    async download(url) {
+      // 봇 토큰을 붙이므로 Slack 파일 주소에만 보낸다
+      if (new URL(url).hostname !== "files.slack.com") throw new Error("Slack 파일 주소가 아니에요.");
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${client.token}` } });
+      const type = res.headers.get("content-type") ?? "";
+      if (!res.ok || type.includes("text/html")) {
+        throw new Error(`Slack 파일을 받지 못했어요 (HTTP ${res.status}). Slack 앱에 files:read 권한이 있는지 확인해 주세요.`);
+      }
+      return Buffer.from(await res.arrayBuffer());
+    },
     async permalink(channel, ts) {
       const res = await client.chat.getPermalink({ channel, message_ts: ts });
       return res.permalink;
@@ -234,7 +244,8 @@ export function createSlackApp(
    * - 그 밖의 채널: 새 앱 아이디어로 PRD 를 만들지 먼저 묻는다 → [PRD 만들기]를 누르면 그 스레드에서 PRD 시작
    * - 어디서든 `콘솔 …` 으로 시작하면: 앱인토스 콘솔 작업 (관리자만. 토스 계정 권한으로 콘솔을 바꾼다)
    */
-  const onMention = async (event: { channel: string; ts: string; thread_ts?: string; user?: string; text: string }) => {
+  type SlackFile = { url_private?: string; mimetype?: string; name?: string; size?: number };
+  const onMention = async (event: { channel: string; ts: string; thread_ts?: string; user?: string; text: string; files?: SlackFile[] }) => {
     const client = app.client;
     const threadTs = event.thread_ts ?? event.ts;
     const user = event.user ?? "";
@@ -254,7 +265,16 @@ export function createSlackApp(
       }
       await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
       const appRecord = deps.store.getAppByChannel(event.channel);
-      void handleConsoleRequest(full, { channel: event.channel, threadTs, userId: user, request: consoleRequest, app: appRecord }).catch(
+      void handleConsoleRequest(full, {
+        channel: event.channel,
+        threadTs,
+        userId: user,
+        request: consoleRequest,
+        app: appRecord,
+        images: (event.files ?? [])
+          .filter((f) => f.url_private && f.mimetype?.startsWith("image/"))
+          .map((f) => ({ url: f.url_private!, mimetype: f.mimetype!, name: f.name ?? "image" })),
+      }).catch(
         fail("toss-console"),
       );
       return;
@@ -310,8 +330,18 @@ export function createSlackApp(
 
   // PRD 스레드에서는 멘션 없이 답해도 PRD를 고친다 (message.channels 이벤트 구독 필요)
   app.message(async ({ message, context }) => {
-    const m = message as { subtype?: string; bot_id?: string; thread_ts?: string; ts: string; text?: string; user?: string; channel: string };
-    if (m.subtype || m.bot_id || !m.user || !m.text) return;
+    const m = message as {
+      subtype?: string;
+      bot_id?: string;
+      thread_ts?: string;
+      ts: string;
+      text?: string;
+      user?: string;
+      channel: string;
+      files?: SlackFile[];
+    };
+    // file_share: 이미지를 붙여 `@파피 콘솔 …` 로 부른 경우
+    if ((m.subtype && m.subtype !== "file_share") || m.bot_id || !m.user || !m.text) return;
     if (context.botUserId && m.text.includes(`<@${context.botUserId}>`)) return; // app_mention 이 처리
     // `리뷰어야 …` 로 부르면 리뷰어에게 (리뷰어 앱은 메시지 구독 없이 멘션만 받는다)
     if (reviewerApp) {
@@ -324,7 +354,7 @@ export function createSlackApp(
     // `@파피 …` / `파피야 …` 처럼 한글 이름으로 부르면 멘션처럼 처리 (Slack 봇 표시 이름은 한글을 못 쓴다)
     const called = parseCallName(m.text, deps.config.BOT_CALL_NAMES ?? []);
     if (called !== null) {
-      await onMention({ channel: m.channel, ts: m.ts, thread_ts: m.thread_ts, user: m.user, text: called });
+      await onMention({ channel: m.channel, ts: m.ts, thread_ts: m.thread_ts, user: m.user, text: called, files: m.files });
       return;
     }
     if (!m.thread_ts) return;
