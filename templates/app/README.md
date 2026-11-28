@@ -6,7 +6,8 @@ __APP_ONE_LINER__
 - 프로덕션: __PRODUCTION_URL__
 - 스펙: [SPEC.md](./SPEC.md) (PRD와 결정 기록)
 - 작업 기록: [docs/plans/](./docs/plans/) (PR마다 요청·결정·검증)
-- 작업 보드: __PROJECT_URL__
+- 작업 보드: __PROJECT_URL__ (Slack 요청의 이슈·PR은 파이프라인이 넣어요. GitHub에서 직접 만든 이슈도 자동으로 넣으려면 보드 Workflows의 "Auto-add to project"를 한 번 켜 주세요. API로는 켤 수 없어요)
+- 라벨: 위험도 `risk:red` / `risk:yellow` / `risk:white` (Slack 요청은 자동 추정), 막히면 `blocked`
 
 ## 배포 구조
 - 웹: Vercel 프로젝트 `__APP_SLUG__` (루트 `web/`). PR마다 프리뷰, `main` 머지 시 프로덕션.

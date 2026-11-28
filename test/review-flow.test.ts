@@ -15,18 +15,23 @@ import { SerialQueue } from "../src/util/serial.js";
 /** 로컬 bare 레포를 원격처럼 쓰는 가짜 GitHub */
 function fakeGitHub(remote: string) {
   const prs: Array<{ number: number; head: string; state: string; body?: string }> = [];
-  const issues: Array<{ number: number; title: string; body: string; state: string; comments: string[] }> = [];
+  const issues: Array<{ number: number; title: string; body: string; state: string; comments: string[]; labels: string[] }> = [];
+  const labels: string[] = [];
   const board: Array<{ number: number; status?: string }> = [];
   return {
     prs,
     issues,
     board,
+    labels,
     failIssues: false,
-    async createIssue(this: { failIssues: boolean }, _repo: string, title: string, body: string) {
+    async ensureLabel(_repo: string, name: string) {
+      if (!labels.includes(name)) labels.push(name);
+    },
+    async createIssue(this: { failIssues: boolean }, _repo: string, title: string, body: string, issueLabels: string[] = []) {
       if (this.failIssues) throw Object.assign(new Error("Resource not accessible by personal access token"), { status: 403 });
       // 이슈와 PR 은 번호를 공유한다 (GitHub 과 같게)
       const number = issues.length + prs.length + 1;
-      issues.push({ number, title, body, state: "open", comments: [] });
+      issues.push({ number, title, body, state: "open", comments: [], labels: issueLabels });
       return number;
     },
     async commentIssue(_repo: string, n: number, body: string) {

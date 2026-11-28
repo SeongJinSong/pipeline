@@ -9,13 +9,12 @@ date: 2026-11-28
 
 | 이슈 | 제목 | 영역 | 위험도 | 선행 / 막힘 |
 |---|---|---|---|---|
-| #17 | 레포 이슈·Project 보드·작업 규칙 정비 (earnandrich 방식) | repo | ⚪ | - |
 | #18 | 서버(pipeline-bot)에 최신 main 배포 | infra | 🔴 | 사람이 실행 |
 | #19 | 리비 리뷰 → 파피 수정 루프 실제 PR 에서 확인 | reviewer | 🟡 | #18 |
 | #20 | 앱인토스 콘솔 작업을 Slack 에서 실제로 테스트 | toss | 🔴 | #18, Slack `files:read` 재설치 |
 | #21 | 앱인토스 "출시하기"를 Slack 에서 할 방법 찾기 | toss | 🔴 | 막힘: 콘솔 MCP 에 도구 없음 |
-| #22 | GITHUB_PROJECT_TOKEN 을 project 권한만 가진 새 토큰으로 교체 | infra | 🔴 | 사람이 실행 |
-| #23 | 파피가 만드는 새 앱의 이슈·보드 설정을 earnandrich 방식에 맞출지 결정 | bot | 🟡 | Evan 결정 |
+| #22 | GITHUB_PROJECT_TOKEN 을 project 권한만 가진 새 토큰으로 교체 | infra | 🔴 | 사람이 실행, 우선순위 낮음 (Evan 2026-11-28) |
+| #23 | 파피가 만드는 새 앱의 이슈·보드 설정을 earnandrich 방식에 맞추기 | bot | 🟡 | 0005 PR |
 
 ## 순서
 #18 → (#19, #20 병렬) → #21. #22, #23 은 아무 때나.

@@ -8,7 +8,7 @@ import { changeBlocks } from "../slack/blocks.js";
 import type { Deps } from "./context.js";
 import { describeError } from "../util/errors.js";
 import { uploadTossBundle } from "./toss.js";
-import { addToBoard, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
+import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
 import { reviewEnabled, scheduleReview } from "./review.js";
 
 export interface ChangeArgs {
@@ -88,7 +88,9 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       ? `🛠️ 리비 ${reviewRound}차 리뷰 지적 반영할게요. 동의하지 않는 건 이유를 남길게요…`
       : continuing
         ? "🛠️ 같은 PR에 이어서 수정할게요…"
-        : "🛠️ 작업 시작할게요. 진행 상황은 이 스레드에 남길게요.",
+        : assessRisk(change.request).level === "red"
+          ? "🛠️ 작업 시작할게요. 진행 상황은 이 스레드에 남길게요.\n🔴 DB·로그인·결제·비밀값·외부 발송·삭제에 닿는 변경으로 보여요. [배포] 전에 PR의 계획 문서(기대 결과 표)와 프리뷰를 꼭 확인해 주세요."
+          : "🛠️ 작업 시작할게요. 진행 상황은 이 스레드에 남길게요.",
     { threadTs },
   );
 
