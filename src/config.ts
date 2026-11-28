@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { z } from "zod";
 
 const csv = z
@@ -114,8 +115,9 @@ const schema = z.object({
   SLACK_LAUNCH_CHANNEL: z.string().optional(),
 
   // 로컬 경로
-  DATA_DIR: z.string().default("./data"),
-  WORKSPACE_DIR: z.string().default("./workspaces"),
+  // 절대경로로 바꿔 둔다: 상대경로면 하위 프로세스(예: codex --cd)가 자기 cwd 기준으로 다시 풀어 엉뚱한 곳을 찾는다
+  DATA_DIR: z.string().default("./data").transform((p) => resolve(p)),
+  WORKSPACE_DIR: z.string().default("./workspaces").transform((p) => resolve(p)),
 });
 
 export type Config = z.infer<typeof schema>;

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { agentEnv } from "./agent.js";
 
 /**
@@ -63,12 +63,14 @@ export const REVIEW_SCHEMA = {
 
 /** `codex exec` 인자. 프롬프트는 stdin 으로 넘긴다 (diff 가 길어도 argv 한도에 안 걸리게) */
 export function codexArgs(opts: { cwd: string; schemaPath: string; outPath: string; model?: string }): string[] {
+  // spawn 의 cwd 와 --cd 가 같은 상대경로면 Codex 가 --cd 를 cwd 기준으로 한 번 더 풀어 os error 2 로 끝난다
+  const cwd = resolvePath(opts.cwd);
   const args = [
     "exec",
     "--sandbox",
     "read-only",
     "--cd",
-    opts.cwd,
+    cwd,
     "--ephemeral",
     "--color",
     "never",
@@ -124,7 +126,7 @@ export const runCodexReview: ReviewRunner = async (opts) => {
     // 봇 비밀값(Slack·GitHub·Vercel 토큰)은 넘기지 않는다. Codex 로그인은 ~/.codex 에 있다
     const env = agentEnv(process.env, { keepApiKey: false });
     const { code, stderr } = await new Promise<{ code: number; stderr: string }>((resolve, reject) => {
-      const child = spawn(opts.codexBin ?? "codex", args, { cwd: opts.cwd, env, stdio: ["pipe", "ignore", "pipe"] });
+      const child = spawn(opts.codexBin ?? "codex", args, { cwd: resolvePath(opts.cwd), env, stdio: ["pipe", "ignore", "pipe"] });
       let err = "";
       child.stderr.on("data", (d) => (err += d));
       child.on("error", (e) =>

@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Config } from "../src/config.js";
 import { approveChange, requestChange } from "../src/flows/change.js";
@@ -278,6 +278,13 @@ describe("codex 리뷰 러너", () => {
     expect(args.at(-1)).toBe("-");
     expect(args.join(" ")).toContain("--model gpt-x");
     expect(args).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+  });
+
+  it("--cd 는 항상 절대경로로 넘긴다 (상대경로면 Codex 가 cwd 기준으로 다시 풀어 os error 2)", () => {
+    const args = codexArgs({ cwd: "workspaces/app/review-1", schemaPath: "/t/s.json", outPath: "/t/o.json" });
+    const cd = args[args.indexOf("--cd") + 1];
+    expect(isAbsolute(cd)).toBe(true);
+    expect(cd).toBe(resolve("workspaces/app/review-1"));
   });
 
   it("코드펜스·앞뒤 말이 있어도 JSON 을 읽고, 이상한 값은 고친다", () => {
