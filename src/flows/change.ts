@@ -9,7 +9,7 @@ import type { Deps } from "./context.js";
 import { describeError } from "../util/errors.js";
 import { uploadTossBundle } from "./toss.js";
 import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
-import { reviewEnabled, scheduleReview } from "./review.js";
+import { announceLoopEnd, reviewEnabled, scheduleReview } from "./review.js";
 
 export interface ChangeArgs {
   threadTs: string;
@@ -144,9 +144,19 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
     if (!committed) {
       store.updateChange(change.id, { status: change.pr_number ? "preview" : "failed" });
       if (fromReview) {
-        // 반영할 게 없다고 판단: 왕복을 여기서 끝낸다 (다시 리뷰하지 않음)
-        await notifier.update(channel, statusTs, `🙆 리뷰 지적을 검토했는데 코드를 바꾸지 않았어요.\n\n${result.summary}`);
+        // 반영할 코드가 없다고 판단: 왕복을 여기서 끝낸다 (다시 리뷰하지 않음)
+        // 계획 문서의 확인 기록은 버리지 않고 PR 에 남긴다
+        const recorded =
+          changedPaths.includes(plan) &&
+          (await commitAll(dir, `docs: 리비 ${reviewRound}차 리뷰 확인 기록 (코드 변경 없음)${refs}`));
+        if (recorded) await github.push(dir, change.branch);
+        await notifier.update(
+          channel,
+          statusTs,
+          `🙆 리비 ${reviewRound}차 지적을 확인했어요. 코드는 바꾸지 않았어요${recorded ? " (확인 기록만 계획 문서에 남김)" : ""}.\n\n${result.summary}`,
+        );
         await recordReviewFix(deps, app, change, args.reviewId, reviewRound, result.summary, null);
+        await announceLoopEnd(deps, app, change, { kind: "no_change" });
         return;
       }
       await notifier.update(channel, statusTs, `🤔 코드 변경 없이 끝났어요.\n\n${result.summary}`);

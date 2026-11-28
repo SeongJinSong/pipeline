@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Config } from "../src/config.js";
 import { approveChange, requestChange } from "../src/flows/change.js";
 import type { Deps, Notifier } from "../src/flows/context.js";
-import { handleReviewerMention } from "../src/flows/review.js";
+import { handleReviewerMention, loopEndMessage } from "../src/flows/review.js";
 import { codexArgs, parseReview, type ReviewResult } from "../src/integrations/codex.js";
 import { configureGitIdentity } from "../src/integrations/github.js";
 import { Store } from "../src/store.js";
@@ -205,6 +205,10 @@ describe("리뷰어 ↔ 파피 왕복", () => {
     expect(reviewer.some((p) => p.text.includes("1차 리뷰: 고칠 게 있어요"))).toBe(true);
     expect(reviewer.some((p) => p.text.includes("2차 리뷰: 머지해도 좋아 보여요"))).toBe(true);
     expect(papi.some((p) => p.text.includes("리비 1차 리뷰 지적 반영할게요"))).toBe(true);
+    // 승인으로 끝나면 파피가 스레드에 "리뷰 끝 + 사람 차례" 를 남긴다
+    expect(papi.at(-1)!.text).toContain("파피·리비 리뷰 끝");
+    expect(papi.at(-1)!.text).toContain("머지해도 좋다고");
+    expect(papi.at(-1)!.threadTs).toBe("T1");
 
     const prComments = (gh as unknown as { prComments: Record<number, string[]> }).prComments[change.pr_number!];
     expect(prComments.map((c) => c.split("\n")[0])).toEqual([
@@ -228,7 +232,8 @@ describe("리뷰어 ↔ 파피 왕복", () => {
     await drain(deps, app.slug);
     expect(reviewPrompts).toHaveLength(3); // 리뷰 → 고침 → 리뷰 → 고침 → 리뷰(마지막)
     expect(agentPrompts).toHaveLength(3); // 처음 + 반영 2번
-    expect(papi.at(-1)!.text).toContain("리비와 2번 주고받았어요");
+    expect(papi.at(-1)!.text).toContain("파피·리비 리뷰 끝");
+    expect(papi.at(-1)!.text).toContain("리비와 2번 주고받았");
 
     // 사람이 다시 요청하면 왕복을 처음부터
     verdicts = [APPROVE];
@@ -244,10 +249,24 @@ describe("리뷰어 ↔ 파피 왕복", () => {
     agentEdits = false;
     await drain(deps, app.slug);
     expect(reviewPrompts).toHaveLength(1);
-    expect(papi.some((p) => p.text.includes("코드를 바꾸지 않았어요"))).toBe(true);
+    expect(papi.some((p) => p.text.includes("코드는 바꾸지 않았어요 (확인 기록만 계획 문서에 남김)"))).toBe(true);
+    expect(papi.at(-1)!.text).toContain("파피·리비 리뷰 끝");
+    expect(papi.at(-1)!.text).toContain("코드는 그대로 두기로");
     const change = deps.store.getOpenChangeByThread(app.id, "T3")!;
+    // 확인 기록(계획 문서)은 커밋돼 PR 에 남는다
+    const log = await exec("git", ["log", "--format=%s", "main.." + change.branch], { cwd: join(deps.config.WORKSPACE_DIR, "..", "remote.git") });
+    expect(log.stdout).toContain("리비 1차 리뷰 확인 기록");
     expect(change.status).toBe("preview");
     expect(deps.store.listReviews(change.id)[0].fix_summary).toContain("파피 요약");
+  });
+
+  it("왕복 끝 안내는 끝난 이유와 사람이 할 일을 함께 말한다", () => {
+    const nit = loopEndMessage({ kind: "nits_only" }, 7, "o/r");
+    expect(nit).toContain("파피·리비 리뷰 끝");
+    expect(nit).toContain("nit");
+    expect(nit).toContain("https://github.com/o/r/pull/7");
+    expect(nit).toContain("[🚀 배포]");
+    expect(loopEndMessage({ kind: "max_rounds", maxRounds: 0 }, null, "o/r")).toContain("REVIEW_MAX_ROUNDS=0");
   });
 
   it("@리뷰어: PR 스레드면 다시 리뷰, 아니면 안내", async () => {
