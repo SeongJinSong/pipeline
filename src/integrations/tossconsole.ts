@@ -60,6 +60,15 @@ export interface TossConsoleClient {
   execute(request: string, context: string, actions: ConsoleAction[], onProgress?: (l: string) => void): Promise<string>;
   /** 빌드한 .ait 를 콘솔 MCP 로 올린다 (API 키 없이) */
   uploadBundle(bundle: BuiltBundle): Promise<TossUploadResult>;
+  /** 이미지(앱 로고 등)를 콘솔에 올리고, 앱 만들기 등에 넘길 업로드 정보를 돌려준다. 콘솔 화면은 바뀌지 않는다 */
+  uploadImage?(image: { data: Buffer; mimetype: string; name: string }): Promise<ConsoleImageUpload>;
+}
+
+export interface ConsoleImageUpload {
+  /** 앱 만들기의 iconUploadId 등에 쓰는 값 */
+  uploadId: string;
+  /** 도구가 돌려준 이미지 주소가 있으면 (iconUri 등) */
+  uri?: string;
 }
 
 const CONSOLE_SYSTEM = `
@@ -135,6 +144,7 @@ export class TossConsole implements TossConsoleClient {
       run?: (args: string[], onProgress?: (l: string) => void) => Promise<AgentRunResult>;
       listTools?: () => Promise<string[]>;
       put?: (url: string, file: string) => Promise<void>;
+      putBytes?: (url: string, data: Buffer, headers: Record<string, string>, method: string) => Promise<void>;
     },
   ) {}
 
@@ -263,6 +273,36 @@ export class TossConsole implements TossConsoleClient {
     }
     return { appName: bundle.appName, deploymentId: bundle.deploymentId, scheme: testScheme(bundle.appName, bundle.deploymentId) };
   }
+
+  async uploadImage(image: { data: Buffer; mimetype: string; name: string }): Promise<ConsoleImageUpload> {
+    const tools = await this.tools();
+    if (!tools.includes("image_upload_url")) throw new Error("콘솔 MCP 에 image_upload_url 도구가 없어요.");
+    const read = tools.filter(isReadTool);
+    const res = await this.run(
+      [...read, "image_upload_url"],
+      [
+        `앱 아이콘 등으로 쓸 이미지를 콘솔에 올리려 한다. 파일: 이름 "${image.name.replace(/"/g, "")}", 형식 ${image.mimetype}, 크기 ${image.data.length} bytes.`,
+        "필요하면 워크스페이스를 조회하고, image_upload_url 을 한 번 호출해 업로드 주소를 받아. 파일은 봇이 직접 올린다.",
+        "마지막 줄에 JSON 한 줄만:",
+        '{"uploadUrl": "...", "uploadId": "앱 만들기 iconUploadId 에 넣을 값", "uri": "이미지 주소(있으면, 없으면 빈 문자열)", "method": "PUT 또는 POST", "headers": {"Content-Type": "..."}}',
+      ].join("\n"),
+    );
+    const t = lastJson<{ uploadUrl?: string; uploadId?: string | number; uri?: string; method?: string; headers?: Record<string, string> }>(
+      res.summary,
+    );
+    if (!res.ok || !t?.uploadUrl || t.uploadId === undefined || t.uploadId === "") {
+      throw new Error(`이미지 업로드 주소를 받지 못했어요. ${res.summary.slice(-600)}`);
+    }
+    const method = (t.method ?? "PUT").toUpperCase() === "POST" ? "POST" : "PUT";
+    const headers = { "Content-Type": image.mimetype, ...(t.headers ?? {}) };
+    await (this.opts.putBytes ?? putBytes)(t.uploadUrl, image.data, headers, method);
+    return { uploadId: String(t.uploadId), uri: t.uri || undefined };
+  }
+}
+
+async function putBytes(url: string, data: Buffer, headers: Record<string, string>, method: string): Promise<void> {
+  const res = await fetch(url, { method, headers: { ...headers, "Content-Length": String(data.length) }, body: new Uint8Array(data) });
+  if (!res.ok) throw new Error(`이미지 업로드 실패 (HTTP ${res.status})`);
 }
 
 async function putBundle(url: string, file: string): Promise<void> {

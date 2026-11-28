@@ -46,3 +46,8 @@ Evan 이 Mac 의 Claude Code + 앱인토스 콘솔 MCP 로 하던 콘솔 작업(
 ## 결과
 
 (머지·배포 후 채움)
+
+### 추가 (2026-11-28)
+- 요청 메시지에 이미지를 붙이면 봇이 Slack 에서 받아(`files:read`) 콘솔 `image_upload_url` 로 주소를 받고 직접 올린다. 받은 uploadId 를 계획 컨텍스트에 넣어 `miniapp_create` 의 `iconUploadId` 로 쓰게 한다. 업로드 자체는 콘솔 화면을 바꾸지 않아 확인 없이 한다.
+- 앱 채널에서 `콘솔 번들 올려줘` 류 요청은 콘솔 에이전트로 보내지 않고 봇이 main 을 clone·빌드해 `uploadTossBundle` 로 올린다 (빌드는 에이전트가 못 하므로). 검토 요청·롤백·출시 단어가 섞이면 이 경로를 타지 않는다.
+

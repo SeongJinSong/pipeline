@@ -58,19 +58,21 @@ sudo bash /home/pipeline/pipeline/deploy/update.sh
 Slack `@pipeline 콘솔 …` 과 API 키 없는 번들 업로드는 서버 Claude Code 에 등록한 앱인토스 콘솔 MCP 를 써요. 한 번만 등록·로그인하면 토큰 갱신은 Claude Code 가 해요. 로그인한 토스 계정 권한으로 콘솔에 접근해요.
 
 ```bash
-ssh pipeline-bot
-# 1) 봇 사용자에 등록 (Mac 과 같은 설정)
-sudo -u pipeline -i claude mcp add --transport http --client-id mcp-gateway -s user apps-in-toss-console https://mcp.toss.im/adapters/apps-in-toss-console/mcp
-# 2) 로그인: 출력된 주소를 Mac 브라우저에서 열고 토스 계정으로 승인 → 마지막에 열리는(안 열려도 됨) 주소창의 localhost 주소를 통째로 복사해 터미널에 붙여 넣기
-sudo -u pipeline -i claude mcp login --no-browser apps-in-toss-console
+# 1) 봇 사용자에 등록 (콜백 포트를 고정해야 2) 의 포트 포워딩이 맞아요)
+ssh pipeline-bot "sudo -u pipeline -i claude mcp add --transport http --client-id mcp-gateway --callback-port 63979 -s user apps-in-toss-console https://mcp.toss.im/adapters/apps-in-toss-console/mcp"
+# 2) 로그인: Mac 에서 포트를 포워딩한 채 실행 → 출력된 주소를 Mac 브라우저에서 열고 토스 계정으로 승인하면 자동으로 끝나요
+ssh -t -L 63979:localhost:63979 pipeline-bot "sudo -u pipeline -i claude mcp login apps-in-toss-console"
 # 3) 확인: ✔ Connected
-sudo -u pipeline -i claude mcp get apps-in-toss-console
+ssh pipeline-bot "sudo -u pipeline -i claude mcp get apps-in-toss-console"
 # 4) 봇에서 켜기
+ssh pipeline-bot
 sudo -u pipeline bash -c 'f=/home/pipeline/pipeline/.env; grep -v "^TOSS_CONSOLE_MCP=" "$f" > "$f.tmp"; echo "TOSS_CONSOLE_MCP=true" >> "$f.tmp"; chmod 600 "$f.tmp"; mv "$f.tmp" "$f"'
 sudo systemctl restart pipeline
 ```
 
 - 로그인이 풀리면 Slack 답에 다시 로그인하라고 나와요. 2) 만 다시 하면 돼요.
+- 로고 이미지를 붙여 앱을 만들려면 Slack 앱에 `files:read` 권한이 있어야 해요 (api.slack.com/apps → 파피 → OAuth & Permissions → Bot Token Scopes 에 추가 → Reinstall). `slack-manifest.yaml` 에는 들어 있어요.
+- 앱 채널에서 `@파피 콘솔 번들 올려줘` 하면 main 을 빌드해 올리고 테스트 링크를 남겨요.
 - 토큰은 `/home/pipeline/.claude/` 아래(봇 사용자만 읽기)에 저장돼요. 끊으려면 `sudo -u pipeline -i claude mcp logout apps-in-toss-console`.
 
 ## 리뷰어 (Codex) 켜기 (선택)

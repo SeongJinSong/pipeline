@@ -1,3 +1,5 @@
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { APPS_IN_TOSS_CONSOLE_URL, buildTossBundle, type TossUploadResult } from "../integrations/appsintoss.js";
 import { describeError } from "../util/errors.js";
 import type { AppRecord } from "../store.js";
@@ -54,5 +56,21 @@ export async function uploadTossBundle(
   } catch (err) {
     console.error(err);
     return `⚠️ 앱인토스 번들 업로드에 실패했어요. ${stage === "release" ? "머지와 웹 배포는 그대로예요." : "PR은 그대로예요."}\n\`\`\`${describeError(err).slice(0, 1200)}\`\`\``;
+  }
+}
+
+/**
+ * 앱의 기본 브랜치(main)를 새로 클론해 앱인토스 번들을 올리고 Slack 문구를 돌려준다.
+ * [배포] 머지 후와 Slack `@파피 콘솔 번들 올려줘` 에서 같이 쓴다.
+ */
+export async function uploadDefaultBranch(deps: Deps, app: AppRecord, memo: string): Promise<string> {
+  const dir = join(deps.config.WORKSPACE_DIR, app.slug, `toss-${Date.now()}`);
+  try {
+    await mkdir(dir, { recursive: true });
+    await deps.github.clone(app.repo, dir);
+    const text = await uploadTossBundle(deps, app, dir, { stage: "release", memo });
+    return text ?? `📱 \`${app.repo}\` 는 앱인토스 미니앱이 아니에요 (루트나 web/ 에 apps-in-toss.config 가 없어요).`;
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }

@@ -19,6 +19,8 @@ export interface Notifier {
   archiveChannel(channel: string): Promise<void>;
   /** 메시지 링크 */
   permalink?(channel: string, ts: string): Promise<string | undefined>;
+  /** Slack 에 올린 파일 받기 (files:read 필요) */
+  download?(url: string): Promise<Buffer>;
 }
 
 export interface Deps {
