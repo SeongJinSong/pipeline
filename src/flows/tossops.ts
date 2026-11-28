@@ -5,6 +5,7 @@ import { tossOpBlocks } from "../slack/blocks.js";
 import { describeError } from "../util/errors.js";
 import type { AppRecord } from "../store.js";
 import type { Deps } from "./context.js";
+import { uploadDefaultBranch } from "./toss.js";
 
 /**
  * Slack `@pipeline 콘솔 …` → 앱인토스 콘솔 MCP 작업.
@@ -36,6 +37,11 @@ export function parseConsoleRequest(text: string): string | null {
   return (m[1] ?? "").trim();
 }
 
+/** "번들 올려줘", "main 업로드" 처럼 번들 업로드를 바라는 요청 */
+export function isBundleUploadRequest(request: string): boolean {
+  return /(번들|빌드|main|메인|최신\s*버전).*(올려|업로드|배포)|^(업로드|올려)/i.test(request) && !/(검토|심사|롤백|출시)/.test(request);
+}
+
 function contextFor(app: AppRecord | undefined): string {
   const lines = [`앱인토스 콘솔: ${APPS_IN_TOSS_CONSOLE_URL}`];
   if (app) {
@@ -49,7 +55,15 @@ function contextFor(app: AppRecord | undefined): string {
 
 export async function handleConsoleRequest(
   deps: Deps,
-  args: { channel: string; threadTs: string; userId: string; request: string; app?: AppRecord },
+  args: {
+    channel: string;
+    threadTs: string;
+    userId: string;
+    request: string;
+    app?: AppRecord;
+    /** 요청 메시지에 붙인 이미지 (앱 로고 등) */
+    images?: Array<{ url: string; mimetype: string; name: string }>;
+  },
 ): Promise<void> {
   const { channel, threadTs } = args;
   const console_ = deps.tossConsole;
@@ -64,15 +78,51 @@ export async function handleConsoleRequest(
   if (!args.request) {
     await deps.notifier.post(
       channel,
-      "예: `@pipeline 콘솔 앱 상태 알려줘`, `@pipeline 콘솔 카페인 아웃 최신 번들 검토 요청해줘`, `@pipeline 콘솔 프리랜서 세금 반려 사유 알려줘`",
+      "예: `@파피 콘솔 앱 상태 알려줘`, `@파피 콘솔 번들 올려줘`(앱 채널), `@파피 콘솔 카페인 아웃 최신 번들 검토 요청해줘`, 로고 이미지를 붙여 `@파피 콘솔 ○○ 앱 만들어줘`",
       { threadTs },
     );
     return;
   }
+  // 번들 올리기는 봇이 직접 한다 (빌드가 필요해서 콘솔 에이전트가 할 수 없다)
+  if (isBundleUploadRequest(args.request)) {
+    if (!args.app) {
+      await deps.notifier.post(
+        channel,
+        "번들은 앱 채널에서 올려 주세요. 그 채널에 연결된 레포의 main 을 빌드해서 올려요. 연결이 안 돼 있으면 `/connectapp 레포` 로 먼저 연결해 주세요.",
+        { threadTs },
+      );
+      return;
+    }
+    const app = args.app;
+    const ts = await deps.notifier.post(channel, `📦 \`${app.repo}\` main 을 빌드해서 앱인토스에 올리고 있어요… (2~4분)`, { threadTs });
+    await deps.queue.run(app.slug, async () => {
+      try {
+        const text = await uploadDefaultBranch(deps, app, `main · Slack 요청 (${args.request.slice(0, 80)})`);
+        await deps.notifier.update(channel, ts, text);
+      } catch (err) {
+        console.error(err);
+        await deps.notifier.update(channel, ts, `⚠️ 번들을 올리지 못했어요.\n\`\`\`${describeError(err).slice(0, 1200)}\`\`\``);
+      }
+    });
+    return;
+  }
+
   const ts = await deps.notifier.post(channel, "🔎 앱인토스 콘솔을 확인하고 있어요…", { threadTs });
-  const context = contextFor(args.app);
+  let context = contextFor(args.app);
   await deps.queue.run(QUEUE_KEY, async () => {
     try {
+      // 붙인 이미지는 먼저 콘솔에 올려 두고 (콘솔 화면은 안 바뀜) 그 업로드 값을 계획에 넘긴다
+      const images = args.images ?? [];
+      if (images.length) {
+        if (!deps.notifier.download || !console_.uploadImage) throw new Error("이미지 첨부를 처리할 수 없어요.");
+        const lines: string[] = [];
+        for (const img of images.slice(0, 3)) {
+          const data = await deps.notifier.download(img.url);
+          const up = await console_.uploadImage({ data, mimetype: img.mimetype, name: img.name });
+          lines.push(`- "${img.name}": uploadId ${up.uploadId}${up.uri ? `, uri ${up.uri}` : ""}`);
+        }
+        context += `\n요청에 붙인 이미지를 콘솔에 미리 올려 두었다. 앱 아이콘(로고) 등이 필요하면 이 값을 쓴다 (iconUploadId 또는 iconUri):\n${lines.join("\n")}`;
+      }
       const plan = await console_.plan(args.request, context);
       if (!plan.actions.length) {
         await deps.notifier.update(channel, ts, plan.answer || "확인했어요.", [

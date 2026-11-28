@@ -270,15 +270,17 @@ export function approveChange(deps: Deps, changeId: number, userId: string): Pro
 /** 머지된 기본 브랜치가 앱인토스 미니앱이면 번들을 올린다. 사용자 공개(출시)는 콘솔에서 사람이 한다 */
 async function releaseTossBundle(deps: Deps, app: AppRecord, change: ChangeRecord, sha: string): Promise<void> {
   if (!deps.toss) return;
-  const dir = join(deps.config.WORKSPACE_DIR, app.slug, `release-${change.id}-${Date.now()}`);
   try {
-    await mkdir(dir, { recursive: true });
-    await deps.github.clone(app.repo, dir);
-    const toss = await uploadTossBundle(deps, app, dir, {
-      stage: "release",
-      memo: `main ${sha.slice(0, 7)} · PR #${change.pr_number} ${firstLine(change.request).slice(0, 80)}`,
-    });
-    if (toss) await deps.notifier.post(app.slack_channel_id, toss, { threadTs: change.slack_thread_ts });
+    const memo = `main ${sha.slice(0, 7)} · PR #${change.pr_number} ${firstLine(change.request).slice(0, 80)}`;
+    const dir = join(deps.config.WORKSPACE_DIR, app.slug, `release-${change.id}-${Date.now()}`);
+    try {
+      await mkdir(dir, { recursive: true });
+      await deps.github.clone(app.repo, dir);
+      const toss = await uploadTossBundle(deps, app, dir, { stage: "release", memo });
+      if (toss) await deps.notifier.post(app.slack_channel_id, toss, { threadTs: change.slack_thread_ts });
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
   } catch (err) {
     console.error(err);
     await deps.notifier.post(
@@ -286,8 +288,6 @@ async function releaseTossBundle(deps: Deps, app: AppRecord, change: ChangeRecor
       `⚠️ 앱인토스 번들을 준비하지 못했어요.\n\`\`\`${describeError(err).slice(0, 800)}\`\`\``,
       { threadTs: change.slack_thread_ts },
     );
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

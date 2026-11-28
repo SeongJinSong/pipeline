@@ -268,3 +268,63 @@ describe("handleConsoleRequest", () => {
     expect(posts.at(-1)!.text).toContain("TOSS_CONSOLE_MCP");
   });
 });
+
+describe("이미지 첨부와 번들 올리기", () => {
+  it("TossConsole.uploadImage: 업로드 주소를 받아 봇이 직접 올린다", async () => {
+    const puts: Array<{ url: string; len: number; headers: Record<string, string>; method: string }> = [];
+    const calls: string[][] = [];
+    const c = new TossConsole({
+      enabled: true,
+      model: "m",
+      listTools: async () => [...TOOLS, "image_upload_url"],
+      putBytes: async (url, data, headers, method) => void puts.push({ url, len: data.length, headers, method }),
+      run: async (args) => {
+        calls.push(args);
+        return { ok: true, summary: '{"uploadUrl": "https://img.example/u", "uploadId": 991, "uri": "", "method": "PUT", "headers": {}}', costUsd: 0, turns: 1 };
+      },
+    });
+    const r = await c.uploadImage({ data: Buffer.from("png"), mimetype: "image/png", name: "logo.png" });
+    expect(r).toEqual({ uploadId: "991", uri: undefined });
+    expect(puts).toEqual([{ url: "https://img.example/u", len: 3, headers: { "Content-Type": "image/png" }, method: "PUT" }]);
+    const allowed = calls[0][calls[0].indexOf("--allowedTools") + 1];
+    expect(allowed).toContain("image_upload_url");
+    expect(allowed).not.toContain("miniapp_create");
+  });
+
+  it("붙인 이미지는 먼저 올리고 그 uploadId 를 계획 컨텍스트에 넣는다", async () => {
+    const contexts: string[] = [];
+    const { c } = fakeConsole({ answer: "", actions: [{ tool: "miniapp_create", summary: "앱 만들기" }] });
+    c.plan = async (_r, ctx) => {
+      contexts.push(ctx);
+      return { answer: "만들게요", actions: [{ tool: "miniapp_create", summary: "앱 만들기" }] };
+    };
+    c.uploadImage = async () => ({ uploadId: "u-77" });
+    const { deps, posts } = fakeDeps(c);
+    deps.notifier.download = async () => Buffer.from("x");
+    await handleConsoleRequest(deps, {
+      channel: "C1",
+      threadTs: "t5",
+      userId: "U1",
+      request: "새 앱 만들어줘",
+      images: [{ url: "https://files.slack.com/a", mimetype: "image/png", name: "logo.png" }],
+    });
+    expect(contexts[0]).toContain("u-77");
+    expect(JSON.stringify(posts.at(-1)!.blocks)).toContain("toss_console_run");
+  });
+
+  it("번들 올리기 요청을 알아본다", async () => {
+    const { isBundleUploadRequest } = await import("../src/flows/tossops.js");
+    expect(isBundleUploadRequest("번들 올려줘")).toBe(true);
+    expect(isBundleUploadRequest("main 빌드해서 업로드해줘")).toBe(true);
+    expect(isBundleUploadRequest("업로드")).toBe(true);
+    expect(isBundleUploadRequest("최신 번들 검토 요청해줘")).toBe(false);
+    expect(isBundleUploadRequest("앱 상태 알려줘")).toBe(false);
+  });
+
+  it("앱 채널이 아니면 번들 올리기를 안내만 한다", async () => {
+    const { c } = fakeConsole({ answer: "", actions: [] });
+    const { deps, posts } = fakeDeps(c);
+    await handleConsoleRequest(deps, { channel: "C1", threadTs: "t6", userId: "U1", request: "번들 올려줘" });
+    expect(posts.at(-1)!.text).toContain("앱 채널");
+  });
+});
