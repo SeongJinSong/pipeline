@@ -15,6 +15,7 @@ date: 2026-11-28
 | #20 | 앱인토스 콘솔 작업을 Slack 에서 실제로 테스트 | toss | 🔴 | #18, Slack `files:read` 재설치 |
 | #21 | 앱인토스 "출시하기"를 Slack 에서 할 방법 찾기 | toss | 🔴 | 막힘: 콘솔 MCP 에 도구 없음 |
 | #22 | GITHUB_PROJECT_TOKEN 을 project 권한만 가진 새 토큰으로 교체 | infra | 🔴 | 사람이 실행 |
+| #27 | 파피·리비 리뷰 왕복이 끝났다는 걸 Slack 에서 알 수 있게 | reviewer | 🟡 | - |
 | #23 | 파피가 만드는 새 앱의 이슈·보드 설정을 earnandrich 방식에 맞출지 결정 | bot | 🟡 | Evan 결정 |
 
 ## 순서

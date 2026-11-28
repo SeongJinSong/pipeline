@@ -111,13 +111,14 @@ async function runReview(
         source: "review",
         reviewId: review.id,
       }).catch((err: unknown) => console.error("[review] 파피 반영 실패", err));
-    } else if (result.verdict === "changes_requested" && actionable.length > 0) {
-      const why = maxRounds > 0 ? `리비와 ${maxRounds}번 주고받았어요.` : "리뷰 자동 반영은 꺼져 있어요 (REVIEW_MAX_ROUNDS=0).";
-      await deps.notifier.post(
-        channel,
-        `${why} 남은 지적은 사람이 판단해 주세요. 고칠 거면 이 스레드에서 \`@파피 …\` 로, 괜찮으면 [🚀 배포] 버튼을 누르면 돼요.`,
-        { threadTs },
-      );
+    } else {
+      const outcome: LoopOutcome =
+        result.verdict === "approve" || actionable.length === 0
+          ? result.findings.length
+            ? { kind: "nits_only" }
+            : { kind: "approved" }
+          : { kind: "max_rounds", maxRounds };
+      await announceLoopEnd(deps, app, change, outcome);
     }
   } catch (err) {
     console.error(err);
@@ -125,6 +126,38 @@ async function runReview(
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/** 파피↔리비 왕복이 끝난 이유 */
+export type LoopOutcome =
+  | { kind: "approved" }
+  | { kind: "nits_only" }
+  | { kind: "max_rounds"; maxRounds: number }
+  | { kind: "no_change" };
+
+/** 왕복 끝 안내 문구: Slack 만 봐도 대화가 끝났고 다음은 사람 차례라는 걸 알 수 있게 */
+export function loopEndMessage(outcome: LoopOutcome, pr: number | null, repo: string): string {
+  const why = {
+    approved: "리비가 머지해도 좋다고 했어요.",
+    nits_only: "리비 지적이 취향 차이(nit)뿐이라 더 고치지 않았어요.",
+    no_change: "파피가 리비 지적을 확인하고, 코드는 그대로 두기로 했어요 (지적별 판단은 바로 위 메시지와 PR 댓글에).",
+    max_rounds:
+      outcome.kind === "max_rounds" && outcome.maxRounds > 0
+        ? `리비와 ${outcome.maxRounds}번 주고받았는데 지적이 남았어요. 남은 지적은 위 리뷰를 보고 판단해 주세요.`
+        : "리뷰 자동 반영이 꺼져 있어요 (REVIEW_MAX_ROUNDS=0). 지적은 위 리뷰를 보고 판단해 주세요.",
+  }[outcome.kind];
+  const prLink = pr ? ` · <https://github.com/${repo}/pull/${pr}|PR #${pr}>` : "";
+  return [
+    `🏁 *파피·리비 리뷰 끝*${prLink}`,
+    why,
+    "이제 사람 차례예요: 괜찮으면 [🚀 배포] 버튼, 더 고칠 게 있으면 이 스레드에서 `@파피 …`, 다시 리뷰받으려면 `@리비`.",
+  ].join("\n");
+}
+
+export async function announceLoopEnd(deps: Deps, app: AppRecord, change: ChangeRecord, outcome: LoopOutcome): Promise<void> {
+  await deps.notifier.post(app.slack_channel_id, loopEndMessage(outcome, change.pr_number, app.repo), {
+    threadTs: change.slack_thread_ts,
+  });
 }
 
 /** 원격 기본 브랜치 이름 (`git ls-remote --symref origin HEAD`) */
