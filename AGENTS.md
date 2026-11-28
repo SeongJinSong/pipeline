@@ -29,7 +29,8 @@ Slack 기록은 레포에 남지 않는다. **이 레포만 열어도 전체 맥
 - 막힌 이슈는 `blocked` 라벨과 막힌 이유를 본문에.
 
 ## Project 보드
-- 레포에 연결된 사용자 Project "pipeline". 새 이슈는 Backlog/Todo, 작업 중이면 In Progress, PR 병합·이슈 닫힘은 기본 워크플로가 Done으로 옮긴다.
+- 레포에 연결된 비공개 사용자 Project "pipeline" #4: https://github.com/users/SeongJinSong/projects/4
+- Status 는 Todo → In Progress → Done (커스텀 필드 없음, Evan 의 다른 보드와 같은 기본 형태). 새 이슈·PR 은 Auto-add 워크플로로 Todo 에 들어가고, 작업을 시작하면 In Progress, PR 병합·이슈 닫힘은 기본 워크플로가 Done 으로 옮긴다.
 
 ## 명령
 ```bash

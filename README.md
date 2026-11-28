@@ -91,7 +91,7 @@ upbit-cc / upbit-cdx 에서 쓰던 "이슈가 원장, PR마다 계획 문서, Pr
 
 - **이슈**: "작업" 폼 하나(근거·범위·완료 기준·위험도·영역·선행). 라벨은 위험도 `risk:red` / `risk:yellow` / `risk:white`, 영역 `area:bot` / `area:reviewer` / `area:toss` / `area:infra` / `area:repo`, 막히면 `blocked`.
 - **PR**: 한 이슈 → 한 브랜치 → 한 PR. 본문에 `Closes #이슈`, 검증, 배포 영향. CI(`npm run check` = 타입 검사 + 테스트)가 PR 마다 돌아요.
-- **보드**: 레포에 연결된 Project "pipeline". 열린 이슈 요약은 [docs/plans/active/issues.md](docs/plans/active/issues.md).
+- **보드**: 레포에 연결된 Project ["pipeline" #4](https://github.com/users/SeongJinSong/projects/4) (Todo → In Progress → Done). 열린 이슈 요약은 [docs/plans/active/issues.md](docs/plans/active/issues.md).
 
 ## 앱인토스 (토스 미니앱)
 
