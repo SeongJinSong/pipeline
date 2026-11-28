@@ -13,6 +13,43 @@ import type { Deps } from "./context.js";
 
 export const SLACK_LABEL = { name: "slack-request", color: "4A154B", description: "Slack 채널에서 들어온 요청" };
 
+/** 위험도 라벨 (SeongJinSong/earnandrich·pipeline 레포와 같은 이름·색) */
+export type RiskLevel = "red" | "yellow" | "white";
+export const RISK_LABELS: Record<RiskLevel, { name: string; color: string; description: string; emoji: string }> = {
+  red: { name: "risk:red", color: "B60205", description: "DB·인증·결제·비밀값·외부 발송·데이터 삭제", emoji: "🔴" },
+  yellow: { name: "risk:yellow", color: "FBCA04", description: "기능·화면·문구", emoji: "🟡" },
+  white: { name: "risk:white", color: "EDEDED", description: "문서·테스트·정리", emoji: "⚪" },
+};
+export const BLOCKED_LABEL = { name: "blocked", color: "000000", description: "결정 대기" };
+export const TRACKING_LABELS = [SLACK_LABEL, ...Object.values(RISK_LABELS), BLOCKED_LABEL];
+
+const RED_WORDS = [
+  "결제", "환불", "구독", "정산", "로그인", "회원가입", "가입", "인증", "비밀번호", "권한", "관리자",
+  "db", "데이터베이스", "스키마", "마이그레이션", "테이블", "삭제", "개인정보", "환경변수", "시크릿", "토큰",
+  "api 키", "api key", "aws", "도메인", "이메일 발송", "메일 발송", "문자 발송", "sms", "푸시", "알림톡",
+  "payment", "auth", "login", "password", "secret",
+];
+const WHITE_WORDS = ["오타", "readme", "문서", "주석", "테스트", "리팩터", "리팩토링", "정리", "typo", "docs"];
+
+/**
+ * Slack 요청 문장으로 위험도를 추정한다 (키워드 기반, 사람이 라벨을 고칠 수 있다).
+ * 🔴 단어가 하나라도 있으면 🔴, 아니면 정리성 단어만 있으면 ⚪, 나머지는 🟡.
+ */
+export function assessRisk(request: string): { level: RiskLevel; reasons: string[] } {
+  const text = request.toLowerCase();
+  const red = RED_WORDS.filter((w) => text.includes(w));
+  if (red.length) return { level: "red", reasons: red };
+  const white = WHITE_WORDS.filter((w) => text.includes(w));
+  if (white.length) return { level: "white", reasons: white };
+  return { level: "yellow", reasons: [] };
+}
+
+export function riskLine(request: string): string {
+  const { level, reasons } = assessRisk(request);
+  const label = RISK_LABELS[level];
+  return `${label.emoji} \`${label.name}\` (자동 추정${reasons.length ? `: ${reasons.slice(0, 3).join(", ")}` : ""}. 다르면 라벨을 고쳐 주세요)`;
+}
+
 type TrackDeps = Pick<Deps, "github" | "config">;
 
 function logSkip(what: string, err: unknown): void {
@@ -25,9 +62,9 @@ export async function setupRepoTracking(
   repo: string,
   title: string,
 ): Promise<{ project: ProjectRef | null; warning?: string }> {
-  await deps.github
-    .ensureLabel(repo, SLACK_LABEL.name, SLACK_LABEL.color, SLACK_LABEL.description)
-    .catch((err) => logSkip("라벨 생성", err));
+  for (const l of TRACKING_LABELS) {
+    await deps.github.ensureLabel(repo, l.name, l.color, l.description).catch((err) => logSkip(`라벨 ${l.name} 생성`, err));
+  }
   if (!deps.config.GITHUB_PROJECTS) return { project: null };
   try {
     return { project: await deps.github.createProject(repo, title) };
@@ -47,8 +84,15 @@ export async function openRequestIssue(
   app: AppRecord,
   args: { request: string; userId: string; slackLink?: string },
 ): Promise<number | null> {
+  const risk = RISK_LABELS[assessRisk(args.request).level];
+  // 연결한 기존 레포에는 라벨이 없을 수 있어 먼저 만든다 (이미 있으면 그대로)
+  for (const l of [SLACK_LABEL, risk]) {
+    await deps.github.ensureLabel(app.repo, l.name, l.color, l.description).catch((err) => logSkip(`라벨 ${l.name} 생성`, err));
+  }
   const body = [
     `Slack <#${app.slack_channel_id}> 에서 들어온 요청${args.slackLink ? ` ([스레드](${args.slackLink}))` : ""}. 요청자 Slack ID: \`${args.userId}\``,
+    "",
+    `위험도: ${riskLine(args.request)}`,
     "",
     "## 요청",
     "",
@@ -60,7 +104,7 @@ export async function openRequestIssue(
   ].join("\n");
   let issue: number;
   try {
-    issue = await deps.github.createIssue(app.repo, firstLine(args.request).slice(0, 80), body, [SLACK_LABEL.name]);
+    issue = await deps.github.createIssue(app.repo, firstLine(args.request).slice(0, 80), body, [SLACK_LABEL.name, risk.name]);
   } catch (err) {
     // 라벨이 없는 레포(연결한 기존 레포 등)면 라벨 없이 한 번 더
     try {
@@ -121,6 +165,7 @@ export async function preparePlanDoc(
       `- 요청: ${args.slackLink ? `[Slack 스레드](${args.slackLink})` : `Slack <#${app.slack_channel_id}>`} / \`${args.userId}\``,
       `- 작성일: ${today}`,
       `- 브랜치: \`${change.branch}\``,
+      `- 위험도: ${riskLine(args.request)}`,
       "",
       "## 문제와 근거",
       "",
@@ -165,6 +210,7 @@ export function planPrompt(rel: string): string {
     "- 이 문서와 SPEC.md·README.md 만 읽은 사람이 Slack 없이 맥락을 알 수 있게 쓴다: 요청에서 정한 조건, 고른 이유, 남은 질문까지.",
     "- Slack 요청 원문을 그대로 붙이지 말고 핵심 요구사항·결정만 요약한다 (원문은 GitHub Issue에 있다). 추가 요청이 오면 그 요구사항도 요약해 해당 섹션에 반영한다.",
     "- 실행하지 않은 검사를 통과했다고 쓰지 않는다. 비밀값·개인정보는 적지 않는다.",
+    "- 위험도가 🔴(DB 스키마·인증·결제·비밀값·외부 발송·데이터 삭제)면 '범위와 결정'에 입력 → 기대 결과 표를 넣고, 되돌리는 방법을 적는다. 추정 위험도가 틀리면 문서의 위험도 줄을 고치고 이유를 적는다.",
   ].join("\n");
 }
 
@@ -183,6 +229,8 @@ export function prBody(args: {
     args.issue ? `Closes #${args.issue}` : "(연결된 이슈 없음)",
     "",
     `계획 문서: [${args.plan}](https://github.com/${args.repo}/blob/${args.branch}/${args.plan}) (근거·결정·검증은 문서에)`,
+    "",
+    `위험도: ${riskLine(args.request)}`,
     "",
     `Slack 요청 (<@${args.userId}>):`,
     "",

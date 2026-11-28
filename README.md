@@ -81,8 +81,9 @@ Node 22+, git 이 필요합니다. 맥북에서 띄워도 되고, 상시 운영�
 upbit-cc / upbit-cdx 에서 쓰던 "이슈가 원장, PR마다 계획 문서, Project 는 상태 보기" 방식을 모든 앱에 기본으로 넣어요. 왜 이걸 골랐는지는 [docs/plans/0001-app-issue-project-plans.md](docs/plans/0001-app-issue-project-plans.md).
 
 - **새 앱 템플릿**: `.github/ISSUE_TEMPLATE/`(요구사항·버그 폼), `.github/pull_request_template.md`, `docs/plans/README.md`·`TEMPLATE.md`, CLAUDE.md 작업 규칙.
-- **Slack 요청 1건** → 이슈(`slack-request` 라벨, 스레드 링크) → `docs/plans/issue-<번호>-<주제>.md` 뼈대를 파이프라인이 만들고 에이전트가 근거·결정·검증을 채움 → PR 본문에 `Closes #번호` + 문서 링크. 같은 스레드의 추가 요청은 이슈 댓글과 문서의 변경 기록에 덧붙어요. [닫기] 하면 이슈도 "계획 안 함"으로 닫혀요.
+- **Slack 요청 1건** → 이슈(`slack-request` + 위험도 `risk:red/yellow/white` 라벨, 스레드 링크) → `docs/plans/issue-<번호>-<주제>.md` 뼈대를 파이프라인이 만들고 에이전트가 근거·결정·검증을 채움 → PR 본문에 `Closes #번호` + 문서 링크. 같은 스레드의 추가 요청은 이슈 댓글과 문서의 변경 기록에 덧붙어요. [닫기] 하면 이슈도 "계획 안 함"으로 닫혀요.
 - **Project 보드**: `/newapp` 때 앱 이름으로 레포에 연결된 보드를 만들고 이슈·PR을 In Progress 로 넣어요. 머지되면 GitHub 기본 워크플로가 Done 으로 옮겨요. 개인 계정 Project 는 fine-grained PAT 로 못 만들어서 classic PAT(scope `project`, `repo`)를 `GITHUB_PROJECT_TOKEN` 에 넣어야 해요. 없으면 보드만 건너뛰어요.
+- **위험도** (2026-11-28, [0005](docs/plans/0005-app-risk-labels.md)): 요청 문장의 키워드로 🔴(DB·로그인·결제·비밀값·외부 발송·삭제) / ⚪(문서·오타·테스트·정리) / 🟡(나머지)를 추정해 이슈 라벨, 계획 문서, PR 본문에 남겨요. 🔴 이면 Slack 스레드에 "[배포] 전에 기대 결과 표와 프리뷰 확인" 안내가 붙고, 에이전트는 계획 문서에 입력 → 기대 결과 표를 써요. 새 앱 레포에는 `risk:*`·`blocked` 라벨을 earnandrich 와 같은 색으로 만들어요. 연결한 기존 레포는 요청이 올 때 필요한 라벨만 만들어요.
 - 이슈 생성은 `GITHUB_TOKEN` 에 **Issues: Read and write** 권한이 필요해요. 권한이 없으면 이슈 없이 `docs/plans/change-<번호>-*.md` 로 진행해요.
 
 ### pipeline 레포 자체의 작업 관리

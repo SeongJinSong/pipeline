@@ -28,3 +28,11 @@ body:
     attributes:
       label: 결정이 필요한 것
       description: 비용, 외부 서비스, 데이터 삭제처럼 사람이 정해야 하는 것
+  - type: dropdown
+    id: risk
+    attributes:
+      label: 위험도
+      description: Slack 요청은 봇이 키워드로 추정해 라벨(risk:*)을 붙여요. 다르면 라벨을 고쳐 주세요.
+      options: ["🔴 DB·로그인/인증·결제·비밀값·외부 발송(메일·문자·푸시)·데이터 삭제", "🟡 기능·화면·문구", "⚪ 문서·테스트·정리"]
+    validations:
+      required: true
