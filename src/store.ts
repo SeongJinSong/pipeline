@@ -70,6 +70,10 @@ export interface DraftRecord {
   spec_json: string;
   /** SpecTurn[] JSON: 스레드에서 오간 대화 (맥락 유지용) */
   history_json: string;
+  /** 스레드 맨 위 '전체 PRD' 메시지 ts. 고칠 때마다 이 메시지를 최신 버전으로 바꿔 둔다 (옛 draft 는 null) */
+  prd_ts: string | null;
+  /** 지금 PRD 버전 (스펙이 실제로 바뀔 때만 오른다) */
+  prd_version: number;
   status: DraftStatus;
   app_id: number | null;
   created_by: string;
@@ -147,6 +151,18 @@ export class Store {
     if (!appCols.includes("project_url")) this.db.exec("ALTER TABLE apps ADD COLUMN project_url TEXT");
     const changeCols = (this.db.prepare("PRAGMA table_info(changes)").all() as Array<{ name: string }>).map((c) => c.name);
     if (!changeCols.includes("issue_number")) this.db.exec("ALTER TABLE changes ADD COLUMN issue_number INTEGER");
+    const draftCols = (this.db.prepare("PRAGMA table_info(drafts)").all() as Array<{ name: string }>).map((c) => c.name);
+    if (!draftCols.includes("prd_ts")) this.db.exec("ALTER TABLE drafts ADD COLUMN prd_ts TEXT");
+    if (!draftCols.includes("prd_version")) {
+      this.db.exec("ALTER TABLE drafts ADD COLUMN prd_version INTEGER NOT NULL DEFAULT 1");
+      // 예전엔 답할 때마다 버전이 올랐다: 이어서 보이도록 그 번호부터 시작
+      const rows = this.db.prepare("SELECT id, history_json FROM drafts").all() as Array<{ id: number; history_json: string }>;
+      const set = this.db.prepare("UPDATE drafts SET prd_version = ? WHERE id = ?");
+      for (const r of rows) {
+        const turns = (JSON.parse(r.history_json) as Array<{ role: string }>).filter((t) => t.role === "assistant").length;
+        set.run(turns + 1, r.id);
+      }
+    }
     if (!changeCols.includes("review_rounds")) {
       this.db.exec("ALTER TABLE changes ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0");
     }

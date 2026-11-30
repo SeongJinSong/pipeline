@@ -1,9 +1,10 @@
 import { AppSpecSchema, type AppSpec, type SpecTurn } from "../integrations/claude.js";
-import { draftBlocks } from "../slack/blocks.js";
+import { draftBlocks, revisionBlocks } from "../slack/blocks.js";
 import type { DraftRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import type { Deps } from "./context.js";
 import { launchApp } from "./launch.js";
+import { specChanges } from "./specdiff.js";
 
 /**
  * 아이디어 하나 = Slack 스레드 하나.
@@ -26,7 +27,7 @@ export async function startDraft(
   const status = await notifier.post(args.channel, "📝 PRD 정리 중… (1~2분)", { threadTs: args.rootTs });
   try {
     const spec = await claude.ideaToSpec(args.idea);
-    store.updateDraft(draft.id, { spec_json: JSON.stringify(spec) });
+    store.updateDraft(draft.id, { spec_json: JSON.stringify(spec), prd_ts: status, prd_version: 1 });
     await notifier.update(args.channel, status, `📋 ${spec.name} PRD 초안`, draftBlocks(spec, draft.id, { version: 1 }));
   } catch (err) {
     console.error(err);
@@ -56,18 +57,61 @@ export async function reviseDraft(deps: Deps, draftId: number, args: { userId: s
     ].slice(-MAX_HISTORY);
     // 그 사이 출시 버튼이 눌렸으면 덮어쓰지 않는다
     if (store.getDraft(draftId)?.status !== "drafting") return;
-    store.updateDraft(draftId, { spec_json: JSON.stringify(revision.spec), history_json: JSON.stringify(next) });
-    const version = next.filter((t) => t.role === "assistant").length + 1;
+    const prev = draftSpec(draft);
+    const changes = specChanges(prev, revision.spec);
+    const from = draft.prd_version;
+    const to = changes.length ? from + 1 : from;
+    store.updateDraft(draftId, {
+      spec_json: JSON.stringify(revision.spec),
+      history_json: JSON.stringify(next),
+      prd_version: to,
+    });
+    // 답은 대화하듯 + 바뀐 점만. 전체 PRD를 매번 다시 올리면 스레드가 읽히지 않는다.
     await notifier.update(
       draft.channel_id,
       status,
       revision.reply,
-      draftBlocks(revision.spec, draftId, { version, reply: revision.reply }),
+      revisionBlocks(draftId, { reply: revision.reply, changes, from, to }),
     );
+    if (changes.length) await refreshPrdMessage(deps, draftId);
   } catch (err) {
     console.error(err);
     await notifier.update(draft.channel_id, status, `❌ PRD 수정 중 오류: \`\`\`${describeError(err).slice(0, 1500)}\`\`\``);
   }
+}
+
+/**
+ * 스레드 맨 위 전체 PRD 메시지를 최신 버전으로 바꾼다.
+ * 그 메시지를 모르는 옛 draft 는 스레드에 한 번 새로 올리고 그 ts 를 기억한다.
+ */
+async function refreshPrdMessage(deps: Deps, draftId: number): Promise<void> {
+  const { store, notifier } = deps;
+  const d = store.getDraft(draftId);
+  if (!d) return;
+  const spec = draftSpec(d);
+  const text = `📋 ${spec.name} PRD v${d.prd_version}`;
+  const blocks = draftBlocks(spec, d.id, { version: d.prd_version });
+  if (d.prd_ts) {
+    try {
+      await notifier.update(d.channel_id, d.prd_ts, text, blocks);
+      return;
+    } catch (err) {
+      console.error("PRD 메시지 갱신 실패, 새로 올림", err);
+    }
+  }
+  const ts = await notifier.post(d.channel_id, text, { threadTs: d.thread_ts, blocks });
+  store.updateDraft(d.id, { prd_ts: ts });
+}
+
+/** [📋 전체 PRD 보기] → 지금 PRD 전체를 스레드에 한 번 올린다 */
+export async function showDraft(deps: Deps, draftId: number): Promise<void> {
+  const d = deps.store.getDraft(draftId);
+  if (!d) return;
+  const spec = draftSpec(d);
+  await deps.notifier.post(d.channel_id, `📋 ${spec.name} PRD v${d.prd_version}`, {
+    threadTs: d.thread_ts,
+    blocks: draftBlocks(spec, d.id, { version: d.prd_version }),
+  });
 }
 
 /** [🚀 출시] → 지금 PRD로 레포·채널·Vercel·첫 구현까지. 진행 상황은 같은 스레드에. */
