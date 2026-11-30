@@ -20,7 +20,7 @@ Slack 앱 이름은 **리비**예요 (2026-11-28 `리뷰어`에서 바꿈). `@�
 |---|---|---|
 | Slack 앱 | 기존 앱 (`SLACK_BOT_TOKEN`) | 새 앱 (`REVIEWER_SLACK_BOT_TOKEN`) |
 | 모델 | Claude Code (`claude -p`, 구독) | Codex (`codex exec`, ChatGPT/OpenAI 로그인) |
-| 권한 | 레포 쓰기, push, PR, 배포·서버 작업 | **읽기 전용** (`--sandbox read-only`: 파일 수정·네트워크 막힘). 코멘트만 |
+| 권한 | 레포 쓰기, push, PR, 배포·서버 작업 | **읽기 전용** (`--sandbox read-only`: 파일 수정·네트워크 막힘). 코멘트만. 봇의 읽기 전용 도구(Slack·이 레포 이슈)는 MCP 로 씀 ([0006](plans/0006-agent-slack-read-tools.md)) |
 | 작업 폴더 | 작업마다 새 클론 (브랜치) | 리뷰마다 따로 클론. 원격 주소의 GitHub 토큰은 지운 뒤 Codex 실행 |
 | 맥락 | 요청·계획 문서·리뷰 지적 | 요청·diff·레포 규칙·**이전 리뷰와 파피 반영 기록** (DB `reviews` 테이블) |
 
