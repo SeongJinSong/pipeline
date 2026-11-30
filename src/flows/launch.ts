@@ -1,12 +1,13 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { awsEnabled } from "../config.js";
+import { appApiUrl, backendTarget } from "../config.js";
 import { APPS_IN_TOSS_CONSOLE_URL } from "../integrations/appsintoss.js";
 import { commitAll, configureGitIdentity } from "../integrations/github.js";
 import type { AppSpec, SpecTurn } from "../integrations/claude.js";
 import { exec } from "../util/exec.js";
 import { channelName, toSlug } from "../util/names.js";
-import { renderTemplate } from "../util/template.js";
+import { appDbName, renderTemplate } from "../util/template.js";
+import { backendPort } from "./appbackend.js";
 import { specBlocks } from "../slack/blocks.js";
 import { requestChange } from "./change.js";
 import type { Deps } from "./context.js";
@@ -55,9 +56,14 @@ export async function launchApp(
     const repo = await github.createRepo(slug, spec.one_liner, config.GITHUB_PRIVATE_REPOS);
     const app = store.createApp({ slug, name: spec.name, idea: args.idea, repo, created_by: args.userId });
     appId = app.id;
-    const needsBackend = spec.needs_backend && awsEnabled(config);
+    const target = spec.needs_backend ? backendTarget(config) : null;
+    const needsBackend = target !== null;
     const toss = spec.platform === "toss";
-    store.updateApp(app.id, { spec_json: JSON.stringify(spec), needs_backend: needsBackend ? 1 : 0 });
+    store.updateApp(app.id, {
+      spec_json: JSON.stringify(spec),
+      needs_backend: needsBackend ? 1 : 0,
+      backend_host: target,
+    });
     await step(`📦 GitHub 레포 생성: https://github.com/${repo}`);
 
     // 2-1) 요청 추적: 라벨 + Project 보드 (이슈 템플릿·PR 템플릿·docs/plans 는 템플릿에 들어 있다)
@@ -94,8 +100,10 @@ export async function launchApp(
         CHANNEL: chName,
         PRODUCTION_URL: productionUrl,
         PROJECT_URL: tracking.project?.url ?? "(없음)",
+        APPS_DOMAIN: config.APPS_DOMAIN,
+        APP_DB: appDbName(slug),
       },
-      { withBackend: needsBackend, withToss: toss },
+      { backend: target ?? "none", withToss: toss },
     );
     await writeFile(join(dir, "SPEC.md"), specMarkdown(spec, args.idea, args.history));
     await exec("git", ["init", "-b", "main"], { cwd: dir });
@@ -109,8 +117,22 @@ export async function launchApp(
     store.updateApp(app.id, { vercel_project_id: project.id, production_url: productionUrl });
     await step(`▲ Vercel 프로젝트 생성: ${productionUrl}`);
 
-    // 6) AWS (백엔드가 필요한 앱만): GitHub Actions가 OIDC로 배포하도록 변수/시크릿 주입
-    if (needsBackend) {
+    // 6) 백엔드 (필요한 앱만)
+    if (target === "ec2") {
+      // 기존 EC2 + shared-postgres (docs/plans/0008): 프런트가 부를 주소만 넣고, 서버 배포는 [배포] 머지 때
+      const apiUrl = appApiUrl(config, slug);
+      await vercel.upsertEnv(project.id, "NEXT_PUBLIC_API_URL", apiUrl, ["production", "preview"], "plain");
+      await step(
+        [
+          `🖥 백엔드: 기존 EC2 + shared-postgres (${apiUrl}, 포트 ${backendPort(config, app)})`,
+          `   처음 한 번 사람이 앱 DB \`${appDbName(slug)}\` 를 만들어 주세요: pipeline 레포 deploy/README.md 의 '앱 DB 만들기' (앱 이름 \`${slug}\`)`,
+          config.APPS_EC2_READY
+            ? "   그다음 [배포]로 머지할 때마다 백엔드도 서버에 올라가요."
+            : "   ⚠️ 백엔드 서버 준비(APPS_EC2_READY) 전이라 서버 배포는 준비가 끝난 뒤부터 돼요.",
+        ].join("\n"),
+      );
+    } else if (target === "lambda") {
+      // AWS Lambda: GitHub Actions가 OIDC로 배포하도록 변수/시크릿 주입
       await github.setVariable(repo, "AWS_DEPLOY_ROLE_ARN", config.AWS_DEPLOY_ROLE_ARN!);
       await github.setVariable(repo, "AWS_REGION", config.AWS_REGION);
       await github.setVariable(repo, "AWS_TF_STATE_BUCKET", config.AWS_TF_STATE_BUCKET!);
@@ -119,7 +141,7 @@ export async function launchApp(
       await github.setSecret(repo, "VERCEL_TOKEN", config.VERCEL_TOKEN);
       await step("☁️ AWS 백엔드 배포 설정 완료 (Lambda + API Gateway + DynamoDB, main 머지 시 자동 배포)");
     } else if (spec.needs_backend) {
-      await step("⚠️ 백엔드가 필요한 앱이지만 AWS 설정(AWS_DEPLOY_ROLE_ARN, AWS_TF_STATE_BUCKET)이 없어 웹만 만들었어요.");
+      await step("⚠️ 백엔드가 필요한 앱이지만 APPS_BACKEND=lambda 인데 AWS 설정(AWS_DEPLOY_ROLE_ARN, AWS_TF_STATE_BUCKET)이 없어 웹만 만들었어요.");
     }
 
     // 7) 앱인토스: 앱 등록은 로고·카테고리가 필요해 사람이 정한다 (콘솔 또는 `@파피 콘솔`). appName 은 등록 후 못 바꾸니 정확한 값을 알려준다

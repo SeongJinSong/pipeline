@@ -32,7 +32,8 @@ Slack (mujuhoney)
   ├─ src/store.ts            SQLite: apps, changes (스레드 ↔ 브랜치 ↔ PR), reviews (라운드별 리뷰·반영)
   └─ templates/app/          새 앱 템플릿
        web/                  Next.js 15 + Tailwind  → Vercel (rootDirectory=web)
-       backend/ infra/       Lambda + API Gateway + DynamoDB (Terraform)
+       backend/ infra/       (APPS_BACKEND=lambda) Lambda + API Gateway + DynamoDB (Terraform)
+  └─ templates/ec2/          (APPS_BACKEND=ec2, 기본) 기존 EC2 위 Node 서버 + shared-postgres (docs/plans/0008)
        .github/workflows/    main 머지 시 OIDC로 terraform apply → API URL 을 Vercel env 로
        CLAUDE.md             에이전트가 읽는 레포 규칙
 
@@ -70,7 +71,8 @@ infra/bootstrap/             AWS 1회 설정: GitHub OIDC, 배포 역할, tfstat
 |---|---|---|
 | Vercel 프리뷰 | PR 브랜치에 push 될 때마다 | Vercel GitHub 연동 |
 | Vercel 프로덕션 | main 머지 | Vercel GitHub 연동 |
-| AWS 백엔드 | main 에 backend/·infra/ 변경 머지 | 앱 레포의 GitHub Actions (OIDC) |
+| 앱 백엔드 (EC2, 기본) | [배포] 머지 후 | 봇이 `sudo -n pipeline-app-deploy` → pipeline-bot 의 systemd `app-<slug>` (Cloudflare Tunnel `api-<slug>.earnandrich.co.kr`) |
+| AWS 백엔드 (lambda) | main 에 backend/·infra/ 변경 머지 | 앱 레포의 GitHub Actions (OIDC) |
 | 앱인토스 테스트 번들 | PR 커밋마다 (`apps-in-toss.config.*` 있는 레포) | 봇 서버가 `build:ait` → `ait deploy`(키) 또는 콘솔 MCP |
 | 앱인토스 main 번들 | [배포] 머지 후 | 봇 서버. 출시하기는 콘솔에서 사람 |
 | 앱인토스 콘솔 작업 | Slack `@파피 콘솔 …` | 봇 서버 `claude -p` + 콘솔 MCP (조회 바로, 바뀌는 작업은 [실행] 후) |

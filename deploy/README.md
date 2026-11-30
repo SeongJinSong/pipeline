@@ -75,6 +75,52 @@ sudo systemctl restart pipeline
 - 앱 채널에서 `@파피 콘솔 번들 올려줘` 하면 main 을 빌드해 올리고 테스트 링크를 남겨요.
 - 토큰은 `/home/pipeline/.claude/` 아래(봇 사용자만 읽기)에 저장돼요. 끊으려면 `sudo -u pipeline -i claude mcp logout apps-in-toss-console`.
 
+## 앱 백엔드 서버 준비 (한 번, docs/plans/0008)
+
+파피가 만드는 앱의 백엔드는 이 서버(pipeline-bot)에서 돌고 DB 는 shared-postgres 를 써요. 서버 포트는 열지 않고 Cloudflare Tunnel 로 `https://api-<앱>.earnandrich.co.kr` 를 받아요. 사용자가 늘면 같은 스크립트로 앱 전용 서버를 따로 만들면 돼요.
+
+```bash
+ssh pipeline-bot
+# 1) Cloudflare 로그인: 나오는 주소를 Mac 브라우저에서 열고 earnandrich.co.kr 선택 (root 에 cert.pem 이 생김)
+sudo cloudflared tunnel login        # cloudflared 가 없으면 2) 를 먼저 한 번 실행하면 설치돼요
+# 2) 준비: apps 사용자, /srv/apps, psql·cloudflared, 배포 스크립트(root 소유), sudoers 한 줄, 터널 서비스
+sudo bash /home/pipeline/pipeline/deploy/apps-setup.sh earnandrich.co.kr pipeline-apps
+# 3) 스크립트 끝에 나오는 두 줄로 봇에서 켜기 (APPS_EC2_READY=true → 재시작)
+```
+
+| 무엇이 생기나 | 어디 |
+|---|---|
+| 앱 실행 사용자 | `apps` (로그인 불가, 봇 홈 `/home/pipeline` 못 읽음) |
+| 앱 폴더 | `/srv/apps/<앱>/releases/*`, `current`, `.env` (DB 접속 문자열, apps 만 읽음) |
+| 서비스 | `app-<앱>` (메모리 256MB, 127.0.0.1:41xx), `cloudflared` |
+| 봇 권한 | `sudo -n /usr/local/sbin/pipeline-app-deploy` 하나만 (`/etc/sudoers.d/pipeline-apps`) |
+
+## 앱 DB 만들기 (앱마다 한 번)
+
+출시 로그에 "앱 DB 를 만들어 주세요"가 나오면 Mac 에서 (관리자 비밀번호는 봇에 남지 않고 표준입력으로만 넘어가요):
+
+```bash
+aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시크릿 ARN> --query SecretString --output text \
+  | ssh pipeline-bot 'sudo bash /home/pipeline/pipeline/deploy/provision-app-db.sh <앱 slug>'
+```
+
+`app_<slug>` DB·사용자를 만들고 `/srv/apps/<slug>/.env` 를 써요. 다시 실행하면 앱 비밀번호만 바뀌어요. 그다음 [배포] 머지마다 백엔드가 올라가요 (`npm install` → `migrate` → 재시작 → `/health`, 실패하면 이전 버전으로 되돌림).
+
+| 할 일 | 명령 |
+|---|---|
+| 앱 로그 | `sudo journalctl -u app-<앱> -n 100` |
+| 앱 재시작 | `sudo systemctl restart app-<앱>` |
+| 터널 로그 | `sudo journalctl -u cloudflared -n 50` |
+
+## 앱 백엔드 지우기 (사람이, 데이터가 지워져요)
+
+```bash
+sudo systemctl disable --now app-<앱> && sudo rm /etc/systemd/system/app-<앱>.service && sudo systemctl daemon-reload
+sudo rm /etc/cloudflared/apps.d/<앱>   # 그다음 아무 앱이나 한 번 배포하면 config.yml 이 다시 만들어져요
+sudo mv /srv/apps/<앱> /srv/apps/_deleted-<앱>-$(date +%Y%m%d)
+# DB 는 백업 후 관리자로: DROP DATABASE app_<앱>; DROP ROLE app_<앱>;
+```
+
 ## 리뷰어 (Codex) 켜기 (선택)
 
 두 번째 Slack 앱 + 서버 Codex 로그인이 필요해요. 순서는 [docs/REVIEWER.md](../docs/REVIEWER.md) '설정'.

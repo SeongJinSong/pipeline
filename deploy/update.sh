@@ -18,5 +18,9 @@ if [[ "$before" == "$after" ]]; then
 fi
 sudo -u "$PIPELINE_USER" git -C "$APP_DIR" log --oneline "$before..$after"
 sudo -u "$PIPELINE_USER" bash -lc "cd '$APP_DIR' && npm ci"
+# 앱 백엔드 배포 스크립트를 쓰는 서버면 root 소유 사본도 최신으로 (docs/plans/0008)
+if [[ -f /usr/local/sbin/pipeline-app-deploy ]]; then
+  install -o root -g root -m 755 "$APP_DIR/deploy/app-deploy.sh" /usr/local/sbin/pipeline-app-deploy
+fi
 systemctl restart pipeline
 echo "✅ $before → $after 로 업데이트하고 재시작했어요. 로그: journalctl -u pipeline -f"

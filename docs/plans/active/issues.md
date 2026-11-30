@@ -16,7 +16,7 @@ date: 2026-11-28
 | #22 | GITHUB_PROJECT_TOKEN 을 project 권한만 가진 새 토큰으로 교체 | infra | 🔴 | 사람이 실행, 우선순위 낮음 (Evan 2026-11-28) |
 | #27 | 파피·리비 리뷰 왕복이 끝났다는 걸 Slack 에서 알 수 있게 | reviewer | 🟡 | - |
 | #31 | 리비(Codex)도 Slack 메시지·링크와 요청 이슈를 직접 읽게 | reviewer | 🔴 | 0006 PR, 서버 반영은 사람 |
-| #35 | 앱 백엔드를 기존 EC2(pipeline-bot) + shared-postgres 에 올리기 | infra | 🔴 | 0008 설계 확인 대기 |
+| #35 | 앱 백엔드를 기존 EC2(pipeline-bot) + shared-postgres 에 올리기 | infra | 🔴 | 0008 PR #36, 서버 준비는 사람 |
 | #23 | 파피가 만드는 새 앱의 이슈·보드 설정을 earnandrich 방식에 맞추기 | bot | 🟡 | 0005 PR |
 
 ## 순서

@@ -59,9 +59,10 @@ const SPEC_SYSTEM = `너는 1인 창업자와 동업자를 돕는 프로덕트 �
 - 시장·비용·시간 면에서 하지 않는 게 낫다고 보면 drop 이라고 솔직히 말한다.
 - 웹 검색 도구가 있으면 대안과 가격을 확인한다. 확인 못 한 가격은 '확인 필요'라고 쓴다. 지어내지 않는다.
 그다음 아이디어를 하루 안에 만들 수 있는 MVP 스펙으로 좁힌다. buy/drop 이어도 만든다면 어떻게 할지 스펙은 채운다.
-- 기술 스택은 고정: Next.js(App Router, TypeScript, Tailwind) on Vercel. 백엔드가 필요하면 AWS Lambda + DynamoDB.
+- 기술 스택은 고정: Next.js(App Router, TypeScript, Tailwind) on Vercel. 백엔드가 필요하면 회사가 이미 쓰는 EC2 위 Node 서버 + 공용 Postgres(RDS, 앱마다 DB 하나)에 올린다.
+  새 서버·새 AWS 리소스(Lambda, DynamoDB 등)는 만들지 않는다. 데이터 모델은 Postgres 테이블로 생각한다. 사용자가 늘면 그때 서버를 늘린다.
 - 배포 대상(platform): 기본은 web. 사람이 앱인토스(토스 미니앱, 토스 앱 안의 서비스)를 원하면 toss 로 한다. toss 도 같은 Next.js 코드를
-  정적으로 내보내 토스 앱 미니앱 번들로 올린다 (웹 주소도 함께 생김). 그래서 Next.js 서버 기능(API 라우트, 서버 액션)은 못 쓰고 서버 일은 AWS Lambda 로 한다.
+  정적으로 내보내 토스 앱 미니앱 번들로 올린다 (웹 주소도 함께 생김). 그래서 Next.js 서버 기능(API 라우트, 서버 액션)은 못 쓰고 서버 일은 위의 백엔드(EC2 Node 서버)로 한다.
   toss 라면 advice 에서 짚는다: 사용자는 만 19세 이상 토스 사용자, 출시마다 토스 검수 필요, 토스 로그인·인앱 결제·토스페이·포인트 지급은 사업자 등록이 먼저 필요.
   웹으로 시작해도 나중에 toss 로 바꿀 수 있다.
 - 기능은 작게. "있으면 좋은 것"은 빼고 open_questions로 넘긴다.

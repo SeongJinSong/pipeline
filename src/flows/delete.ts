@@ -1,3 +1,4 @@
+import { appDbName } from "../util/template.js";
 import type { AppRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import type { Deps } from "./context.js";
@@ -64,7 +65,11 @@ export async function deleteApp(
     await deps.notifier.archiveChannel(app.slack_channel_id);
     return "보관 (대화 기록은 남아요)";
   });
-  if (app.needs_backend) {
+  if (app.backend_host === "ec2") {
+    lines.push(
+      `⚠️ 백엔드(서버 app-${app.slug}, DB ${appDbName(app.slug)})는 지우지 않았어요. 데이터가 지워지는 일이라 사람이 deploy/README.md 의 '앱 백엔드 지우기'대로 해 주세요.`,
+    );
+  } else if (app.needs_backend) {
     lines.push("⚠️ AWS 백엔드(Lambda·API Gateway·DynamoDB)는 남아 있을 수 있어요. AWS 콘솔에서 확인해주세요.");
   }
 
