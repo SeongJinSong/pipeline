@@ -16,7 +16,7 @@
 | 백엔드 코드 | `backend/` Lambda 핸들러 | `backend/` Node HTTP 서버 (포트는 앱마다 배정) |
 | DB | DynamoDB (Terraform) | shared-postgres 에 앱별 DB + 사용자 (`app_<slug>`) |
 | 실행 | API Gateway + Lambda | pipeline-bot 의 systemd `app-<slug>`, 리눅스 사용자 `apps` (봇 `pipeline` 과 분리), `MemoryMax` 상한 |
-| 외부 주소·HTTPS | API Gateway URL | Cloudflare Tunnel (무료, 서버 포트 안 엶) → `api-<slug>.mujuhoney.co.kr` |
+| 외부 주소·HTTPS | API Gateway URL | Cloudflare Tunnel (무료, 서버 포트 안 엶) → `api-<slug>.earnandrich.co.kr` |
 | 배포 | main 머지 → GitHub Actions OIDC → terraform | main 머지 → 봇이 `/srv/apps/<slug>` 에 받아 빌드 → `sudo` 로 허용된 스크립트 하나로 재시작 |
 | 비밀값 | GitHub Actions 시크릿 | `/srv/apps/<slug>/.env` (apps 사용자만 읽음, DATABASE_URL 등) |
 | 스펙 | `needs_backend` | `needs_backend` + `backend_host: "ec2" \| "lambda"` (기본 ec2) |
@@ -55,5 +55,5 @@
 ## 확인받을 것
 
 1. 위 구조로 진행해도 되는지
-2. Cloudflare 의 mujuhoney.co.kr 에 `api-<slug>` 서브도메인을 써도 되는지
+2. 도메인: earnandrich.co.kr (Evan 2026-11-30 제안, 새로 사지 않음). DNS 가 Cloudflare 에 있는지 확인 필요
 3. Lambda 모드는 남겨 둘지 (기본값만 EC2 로) 아니면 없앨지. 제안: 남겨 둠
