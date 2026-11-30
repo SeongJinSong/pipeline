@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { commitAll } from "../integrations/github.js";
 import type { AppRecord, ChangeRecord } from "../store.js";
 import { exec } from "../util/exec.js";
+import { imageFiles, type SlackFileLike } from "../integrations/slackimages.js";
 import { branchName } from "../util/names.js";
 import { changeBlocks } from "../slack/blocks.js";
 import type { Deps } from "./context.js";
@@ -20,6 +21,8 @@ export interface ChangeArgs {
   source?: "human" | "review";
   /** source=review 일 때 반영하는 리뷰 */
   reviewId?: number;
+  /** 요청 메시지에 붙인 이미지(스크린샷). 에이전트가 slack_read_image 로 연다 */
+  images?: SlackFileLike[];
 }
 
 /**
@@ -121,7 +124,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       claudeBin: config.CLAUDE_BIN,
       prompt:
         (fromReview ? buildReviewFixPrompt(app, change, request, reviewRound) : buildPrompt(app, change, request, continuing)) +
-        (tools ? whereaboutsPrompt(channel, threadTs, change.issue_number) : "") +
+        (tools ? whereaboutsPrompt(channel, threadTs, change.issue_number) + imagesPrompt(args.images) : "") +
         planPrompt(plan),
       mcpServers: tools ? tools.servers : undefined,
       onProgress: (line) => {
@@ -370,6 +373,19 @@ function whereaboutsPrompt(channel: string, threadTs: string, issue?: number | n
   ]
     .filter((l, i) => i < 2 || l)
     .join("\n");
+}
+
+/** 요청 메시지에 붙은 이미지: 에이전트가 먼저 열어 보게 file_id 를 알려 준다 */
+export function imagesPrompt(files?: SlackFileLike[]): string {
+  const list = imageFiles(files).filter((f) => f.id);
+  if (!list.length) return "";
+  return [
+    "",
+    "",
+    "[첨부 이미지]",
+    `요청 메시지에 이미지(스크린샷) ${list.length}장이 붙어 있다. 코드를 고치기 전에 slack_read_image 로 모두 열어 보고, 화면에 보이는 문제·요구사항을 반영해라:`,
+    ...list.map((f) => `- ${f.name || f.title || "image"} (file_id=${f.id})`),
+  ].join("\n");
 }
 
 function buildReviewFixPrompt(app: AppRecord, change: ChangeRecord, review: string, round: number): string {

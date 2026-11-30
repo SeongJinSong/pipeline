@@ -74,6 +74,8 @@ Node 22+, git 이 필요합니다. 맥북에서 띄워도 되고, 상시 운영�
 | 결과 메시지 | 🚀 배포 / 닫기 | 머지 후 프로덕션 배포 / PR 닫기 |
 | PR 스레드 | `@리비` / `리비야 …` | (리뷰어 켰을 때) 다시 리뷰. 리비는 PR 마다 자동으로도 리뷰해요 → [docs/REVIEWER.md](docs/REVIEWER.md) |
 
+**스크린샷**: PRD 아이디어·PRD 스레드 답·코드 수정 요청에 이미지(png·jpg·gif·webp, HEIC 는 Slack 썸네일로)를 붙이면 파피가 같이 봐요. 메시지 하나에 5장까지, 글 없이 이미지만 올려도 돼요. 코드 수정 에이전트와 리비는 스레드 앞쪽에 올린 스크린샷도 `slack_read_image` 도구로 직접 열어요. 이미 있는 `files:read` 권한만 써요 ([0010](docs/plans/0010-slack-images.md)).
+
 **권한**: 기본은 `SLACK_ALLOWED_USERS` 에 있는 사람만 앱 생성·코드 수정·배포를 할 수 있어요. `SLACK_OPEN_ACCESS=true` 면 워크스페이스 누구나 요청·배포 버튼을 쓸 수 있고, 레포 연결(`/connectapp`)과 삭제(`/deleteapp`)만 `SLACK_ALLOWED_USERS` 가 해요.
 
 **기존 레포 연결**: 봇이 만들지 않은 서비스도 `/connectapp` 으로 채널에 붙일 수 있어요. Vercel 프로젝트가 연결된 레포면 프리뷰·운영 URL까지 따라가고, 아니면(Cloudflare 등) PR을 만들고 [배포] 시 기본 브랜치에 머지해 레포의 자동 배포에 맡겨요. 연결한 레포에 `/deleteapp` 을 하면 연결만 끊고 레포·배포는 그대로 둬요.

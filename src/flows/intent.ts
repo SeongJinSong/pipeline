@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ideaConfirmBlocks } from "../slack/blocks.js";
 import type { Deps } from "./context.js";
 import { startDraft } from "./draft.js";
+import type { SlackFileLike } from "../integrations/slackimages.js";
 
 /**
  * 앱 채널·PRD 스레드 밖에서 @파피 을 부르면 바로 PRD 를 만들지 않고 먼저 묻는다.
@@ -14,6 +15,8 @@ interface PendingIdea {
   userId: string;
   channel: string;
   threadTs: string;
+  /** 아이디어 메시지에 붙인 이미지. [PRD 만들기]를 누르면 그때 받는다 */
+  files?: SlackFileLike[];
   messageTs: string;
   createdAt: number;
 }
@@ -23,7 +26,7 @@ const pending = new Map<string, PendingIdea>();
 
 export async function askBeforeDraft(
   deps: Deps,
-  args: { idea: string; userId: string; channel: string; threadTs: string },
+  args: { idea: string; userId: string; channel: string; threadTs: string; files?: SlackFileLike[] },
 ): Promise<void> {
   const now = Date.now();
   for (const [id, p] of pending) if (now - p.createdAt > TTL_MS) pending.delete(id);
@@ -40,7 +43,7 @@ export async function confirmIdea(deps: Deps, id: string, userId: string): Promi
   const p = takePending(id);
   if (!p) throw new Error("이 확인은 만료됐어요. 다시 멘션해 주세요.");
   await deps.notifier.update(p.channel, p.messageTs, `📝 <@${userId}> 님이 PRD 만들기를 골랐어요.`);
-  await startDraft(deps, { idea: p.idea, userId: p.userId, channel: p.channel, rootTs: p.threadTs });
+  await startDraft(deps, { idea: p.idea, userId: p.userId, channel: p.channel, rootTs: p.threadTs, files: p.files });
 }
 
 /** [아니요] */

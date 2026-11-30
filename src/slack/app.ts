@@ -9,6 +9,7 @@ import { askBeforeDraft, confirmIdea, declineIdea } from "../flows/intent.js";
 import { handleReviewerMention } from "../flows/review.js";
 import { githubTools, SlackReader, slackTools } from "../integrations/agenttools.js";
 import { AgentToolServer } from "../integrations/toolserver.js";
+import { imageFiles, type SlackFileLike } from "../integrations/slackimages.js";
 import { cancelConsoleOp, handleConsoleRequest, parseConsoleRequest, runConsoleOp } from "../flows/tossops.js";
 import {
   ACTION_APPROVE,
@@ -126,7 +127,7 @@ export function createSlackApp(
   const reviewerNotifier = reviewerApp ? slackNotifier(reviewerApp.client) : undefined;
   // 코드 수정 에이전트용 읽기 전용 도구 (파피 봇 토큰으로 Slack, 봇 GitHub 토큰으로 이 레포 이슈)
   const agentTools =
-    deps.agentTools ?? new AgentToolServer([...slackTools(new SlackReader(app.client)), ...githubTools(deps.github.octokit)]);
+    deps.agentTools ?? new AgentToolServer([...slackTools(new SlackReader(app.client, notifier.download!.bind(notifier))), ...githubTools(deps.github.octokit)]);
   const full: Deps = { ...deps, notifier, reviewerNotifier, agentTools };
   const allowed = new Set(deps.config.SLACK_ALLOWED_USERS);
   const isAllowed = (userId: string) => allowed.size === 0 || allowed.has(userId);
@@ -240,8 +241,8 @@ export function createSlackApp(
   const stripMentions = (text: string) => text.replace(/<@[A-Z0-9]+>/g, "").trim();
 
   // 같은 PRD 스레드의 작업은 한 줄로 (동시에 두 번 고치지 않게)
-  const onDraftMessage = (draftId: number, userId: string, message: string) =>
-    deps.queue.run(`draft-${draftId}`, () => reviseDraft(full, draftId, { userId, message })).catch(fail("revise"));
+  const onDraftMessage = (draftId: number, userId: string, message: string, files?: SlackFileLike[]) =>
+    deps.queue.run(`draft-${draftId}`, () => reviseDraft(full, draftId, { userId, message, files })).catch(fail("revise"));
 
   /**
    * @파피 멘션
@@ -250,7 +251,7 @@ export function createSlackApp(
    * - 그 밖의 채널: 새 앱 아이디어로 PRD 를 만들지 먼저 묻는다 → [PRD 만들기]를 누르면 그 스레드에서 PRD 시작
    * - 어디서든 `콘솔 …` 으로 시작하면: 앱인토스 콘솔 작업 (관리자만. 토스 계정 권한으로 콘솔을 바꾼다)
    */
-  type SlackFile = { url_private?: string; mimetype?: string; name?: string; size?: number };
+  type SlackFile = SlackFileLike;
   const onMention = async (event: { channel: string; ts: string; thread_ts?: string; user?: string; text: string; files?: SlackFile[] }) => {
     const client = app.client;
     const threadTs = event.thread_ts ?? event.ts;
@@ -286,20 +287,27 @@ export function createSlackApp(
       return;
     }
 
+    // 스크린샷만 붙이고 글을 안 쓴 경우도 받는다
+    const images = imageFiles(event.files);
     const draft = event.thread_ts ? deps.store.getDraftByThread(event.channel, event.thread_ts) : undefined;
     if (draft) {
-      if (!text) return;
+      if (!text && !images.length) return;
       await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
-      void onDraftMessage(draft.id, user, text);
+      void onDraftMessage(draft.id, user, text, images);
       return;
     }
 
     const target = deps.store.getAppByChannel(event.channel);
     if (target) {
-      if (!text) return;
+      if (!text && !images.length) return;
       const name = deps.queue.pending(target.slug) ? "hourglass_flowing_sand" : "eyes";
       await client.reactions.add({ channel: event.channel, timestamp: event.ts, name }).catch(() => undefined);
-      void requestChange(full, target, { threadTs, userId: user, request: text }).catch(fail("change"));
+      void requestChange(full, target, {
+        threadTs,
+        userId: user,
+        request: text || "첨부한 스크린샷을 보고 문제를 찾아 고쳐줘",
+        images,
+      }).catch(fail("change"));
       return;
     }
 
@@ -308,7 +316,9 @@ export function createSlackApp(
       return;
     }
     // 바로 PRD 를 만들지 않고 먼저 묻는다 (서버·콘솔 확인 같은 다른 요청이 PRD 로 빠지지 않게)
-    void askBeforeDraft(full, { idea: text, userId: user, channel: event.channel, threadTs }).catch(fail("ask-draft"));
+    void askBeforeDraft(full, { idea: text, userId: user, channel: event.channel, threadTs, files: images }).catch(
+      fail("ask-draft"),
+    );
   };
 
   app.event("app_mention", async ({ event }) => {
@@ -346,8 +356,10 @@ export function createSlackApp(
       channel: string;
       files?: SlackFile[];
     };
-    // file_share: 이미지를 붙여 `@파피 콘솔 …` 로 부른 경우
-    if ((m.subtype && m.subtype !== "file_share") || m.bot_id || !m.user || !m.text) return;
+    // file_share: 이미지(스크린샷)를 붙인 메시지. 글 없이 이미지만 올린 PRD 스레드 답도 받는다
+    if ((m.subtype && m.subtype !== "file_share") || m.bot_id || !m.user) return;
+    if (!m.text && !imageFiles(m.files).length) return;
+    m.text ??= "";
     if (context.botUserId && m.text.includes(`<@${context.botUserId}>`)) return; // app_mention 이 처리
     // `리뷰어야 …` 로 부르면 리뷰어에게 (리뷰어 앱은 메시지 구독 없이 멘션만 받는다)
     if (reviewerApp) {
@@ -367,9 +379,10 @@ export function createSlackApp(
     const draft = deps.store.getDraftByThread(m.channel, m.thread_ts);
     if (!draft || draft.status !== "drafting" || !canUse(m.user)) return;
     const text = stripMentions(m.text);
-    if (!text) return;
+    const images = imageFiles(m.files);
+    if (!text && !images.length) return;
     await app.client.reactions.add({ channel: m.channel, timestamp: m.ts, name: "eyes" }).catch(() => undefined);
-    void onDraftMessage(draft.id, m.user, text);
+    void onDraftMessage(draft.id, m.user, text, images);
   });
 
   app.action(ACTION_DRAFT_LAUNCH, async ({ ack, body, action, respond }) => {
