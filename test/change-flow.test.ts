@@ -263,6 +263,33 @@ describe("요구사항 → PR → 승인 흐름", () => {
     expect(posts.at(-1)!.text).toContain("코드 변경 없이");
   });
 
+  it("에이전트에게 Slack·이슈 읽기 도구를 이번 스레드 범위로 주고, 끝나면 회수한다", async () => {
+    const granted: unknown[] = [];
+    let revoked = 0;
+    let seen: { prompt: string; mcpServers?: unknown } | undefined;
+    deps.agentTools = {
+      grant: async (scope) => {
+        granted.push(scope);
+        return {
+          servers: { pipeline: { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer s" } } },
+          revoke: () => void revoked++,
+        };
+      },
+    };
+    deps.runAgent = async (opts) => {
+      seen = opts;
+      return { ok: true, summary: "읽기만 했어요", costUsd: 0, turns: 1 };
+    };
+    const app = deps.store.createApp({ slug: "d3", name: "D3", idea: "i", repo: "me/d3", created_by: "U1" });
+    deps.store.updateApp(app.id, { slack_channel_id: "C3" });
+    await requestChange(deps, deps.store.getApp(app.id)!, { threadTs: "T3", userId: "U1", request: "위의 조사 내용 반영해줘" });
+    expect(granted).toEqual([{ repo: "me/d3", channel: "C3", threadTs: "T3" }]);
+    expect(revoked).toBe(1);
+    expect(seen?.mcpServers).toHaveProperty("pipeline");
+    expect(seen?.prompt).toContain("Slack 채널 C3 의 스레드 ts=T3");
+    expect(seen?.prompt).toContain("github_read_issue");
+  });
+
   it("요청마다 이슈 → 계획 문서 → PR(Closes) → 보드, 이어서 요청하면 같은 문서·이슈에 덧붙이고 닫으면 이슈도 닫는다", async () => {
     const app = deps.store.createApp({ slug: "tr", name: "Tr", idea: "i", repo: "me/tr", created_by: "U1" });
     deps.store.updateApp(app.id, { slack_channel_id: "C5", project_id: "PVT_1", project_url: "https://github.com/users/me/projects/1" });

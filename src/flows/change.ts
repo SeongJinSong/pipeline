@@ -108,6 +108,10 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
 
     const progress: string[] = [];
     let lastUpdate = 0;
+    // Slack·이 레포 이슈를 에이전트가 직접 읽게 한다. 도구 서버가 안 뜨면 도구 없이 진행
+    const tools = await deps.agentTools
+      ?.grant({ repo: app.repo, channel, threadTs })
+      .catch((err: unknown) => console.warn(`[change] 읽기 도구 서버 실패: ${describeError(err).split("\n")[0]}`));
     const result = await deps.runAgent({
       cwd: dir,
       model: config.CLAUDE_MODEL,
@@ -116,7 +120,9 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       claudeBin: config.CLAUDE_BIN,
       prompt:
         (fromReview ? buildReviewFixPrompt(app, change, request, reviewRound) : buildPrompt(app, change, request, continuing)) +
+        (tools ? whereaboutsPrompt(channel, threadTs, change.issue_number) : "") +
         planPrompt(plan),
+      mcpServers: tools ? tools.servers : undefined,
       onProgress: (line) => {
         progress.push(line);
         if (Date.now() - lastUpdate > 5000) {
@@ -126,7 +132,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
             .catch(() => undefined);
         }
       },
-    });
+    }).finally(() => tools?.revoke());
 
     const cost = (change.cost_usd ?? 0) + result.costUsd;
     store.updateChange(change.id, { cost_usd: cost, summary: result.summary });
@@ -328,6 +334,19 @@ function buildPrompt(app: AppRecord, change: ChangeRecord, request: string, cont
     return `${intro}이 브랜치에는 이미 아래 요청에 대한 작업이 있다:\n${change.request}\n\n이어서 다음 추가 요청을 반영해라:\n${request}${spec}`;
   }
   return `${intro}앱 "${app.name}" 에 대한 Slack 요구사항:\n${request}${spec}`;
+}
+
+/** 에이전트가 Slack·이슈 도구를 쓸 때 "여기"가 어디인지 */
+function whereaboutsPrompt(channel: string, threadTs: string, issue?: number | null): string {
+  return [
+    "",
+    "",
+    "[Slack 위치]",
+    `이 요청은 Slack 채널 ${channel} 의 스레드 ts=${threadTs} 에서 왔다. 인자 없이 slack_read_thread / slack_read_channel 을 부르면 여기를 읽는다.`,
+    issue ? `이 요청의 GitHub 이슈는 #${issue} 다 (github_read_issue).` : "",
+  ]
+    .filter((l, i) => i < 2 || l)
+    .join("\n");
 }
 
 function buildReviewFixPrompt(app: AppRecord, change: ChangeRecord, review: string, round: number): string {

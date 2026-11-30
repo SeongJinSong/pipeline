@@ -7,6 +7,8 @@ import { deleteApp, findApp } from "../flows/delete.js";
 import { cancelDraft, launchDraft, reviseDraft, startDraft } from "../flows/draft.js";
 import { askBeforeDraft, confirmIdea, declineIdea } from "../flows/intent.js";
 import { handleReviewerMention } from "../flows/review.js";
+import { githubTools, SlackReader, slackTools } from "../integrations/agenttools.js";
+import { AgentToolServer } from "../integrations/toolserver.js";
 import { cancelConsoleOp, handleConsoleRequest, parseConsoleRequest, runConsoleOp } from "../flows/tossops.js";
 import {
   ACTION_APPROVE,
@@ -121,7 +123,10 @@ export function createSlackApp(
       ? new App({ token: opts.reviewer.botToken, appToken: opts.reviewer.appToken, socketMode: true })
       : undefined;
   const reviewerNotifier = reviewerApp ? slackNotifier(reviewerApp.client) : undefined;
-  const full: Deps = { ...deps, notifier, reviewerNotifier };
+  // 코드 수정 에이전트용 읽기 전용 도구 (파피 봇 토큰으로 Slack, 봇 GitHub 토큰으로 이 레포 이슈)
+  const agentTools =
+    deps.agentTools ?? new AgentToolServer([...slackTools(new SlackReader(app.client)), ...githubTools(deps.github.octokit)]);
+  const full: Deps = { ...deps, notifier, reviewerNotifier, agentTools };
   const allowed = new Set(deps.config.SLACK_ALLOWED_USERS);
   const isAllowed = (userId: string) => allowed.size === 0 || allowed.has(userId);
   // SLACK_OPEN_ACCESS=true: 워크스페이스 누구나 앱 만들기·요청·배포 가능. 레포 연결/삭제는 SLACK_ALLOWED_USERS(관리자)만.
