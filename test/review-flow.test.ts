@@ -283,6 +283,38 @@ describe("리뷰어 ↔ 파피 왕복", () => {
     expect(reviewPrompts[1].prompt).toContain("보안 위주로");
   });
 
+  it("리비에게도 이번 스레드 범위의 읽기 도구를 주고, 리뷰가 끝나면 회수한다", async () => {
+    const app = demoApp();
+    const granted: unknown[] = [];
+    let revoked = 0;
+    const seenTools: unknown[] = [];
+    deps.agentTools = {
+      grant: async (scope) => {
+        granted.push(scope);
+        return {
+          servers: { pipeline: { type: "http", url: "http://127.0.0.1:7/mcp", headers: { Authorization: "Bearer sec" } } },
+          revoke: () => void revoked++,
+        };
+      },
+    };
+    const run = deps.runReview!;
+    deps.runReview = async (opts) => {
+      seenTools.push(opts.tools);
+      return run(opts);
+    };
+    await requestChange(deps, app, { threadTs: "T7", userId: "U1", request: "위의 조사 내용 반영" });
+    await drain(deps, app.slug);
+    // 파피 1번 + 리비 1번
+    expect(granted).toEqual([
+      { repo: "me/demo", channel: "C1", threadTs: "T7" },
+      { repo: "me/demo", channel: "C1", threadTs: "T7" },
+    ]);
+    expect(revoked).toBe(2);
+    expect(seenTools).toEqual([{ name: "pipeline", url: "http://127.0.0.1:7/mcp", token: "sec" }]);
+    expect(reviewPrompts[0].prompt).toContain("Slack 채널 C1 의 스레드 ts=T7");
+    expect(reviewPrompts[0].prompt).toContain("slack_read_thread");
+  });
+
   it("리뷰어가 꺼져 있으면 기존 흐름 그대로", async () => {
     const app = demoApp();
     deps.runReview = undefined;
@@ -302,6 +334,21 @@ describe("codex 리뷰 러너", () => {
     expect(args.at(-1)).toBe("-");
     expect(args.join(" ")).toContain("--model gpt-x");
     expect(args).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+  });
+
+  it("읽기 도구는 MCP 설정으로 붙이고, 비밀값은 인자가 아닌 환경변수 이름으로만", () => {
+    const args = codexArgs({
+      cwd: "/w",
+      schemaPath: "/t/s.json",
+      outPath: "/t/o.json",
+      tools: { name: "pipeline", url: "http://127.0.0.1:7/mcp" },
+    });
+    expect(args).toContain('mcp_servers.pipeline.url="http://127.0.0.1:7/mcp"');
+    expect(args).toContain('mcp_servers.pipeline.bearer_token_env_var="PIPELINE_TOOLS_TOKEN"');
+    expect(args).toContain('mcp_servers.pipeline.default_tools_approval_mode="approve"');
+    expect(args.slice(0, 3)).toEqual(["exec", "--sandbox", "read-only"]);
+    expect(args.at(-1)).toBe("-");
+    expect(codexArgs({ cwd: "/w", schemaPath: "/s", outPath: "/o" }).join(" ")).not.toContain("mcp_servers");
   });
 
   it("--cd 는 항상 절대경로로 넘긴다 (상대경로면 Codex 가 cwd 기준으로 다시 풀어 os error 2)", () => {

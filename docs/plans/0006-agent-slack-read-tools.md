@@ -36,7 +36,6 @@
 ## 한계
 - 같은 서버의 다른 프로세스가 작업 중 비밀값을 알면(예: `ps` 로 claude 인자 보기) 같은 읽기 도구를 쓸 수 있다. 읽기 전용이고 작업이 끝나면 회수되므로 받아들인다.
 - Slack 검색(`search.messages`)은 사용자 토큰이 필요해 없다. 채널을 거슬러 읽는 것으로 대신한다.
-- 리비(Codex)에는 아직 붙이지 않았다. Codex 는 `--sandbox read-only` 에서 네트워크가 막혀 있어 따로 확인이 필요하다.
 - DM 은 읽지 않는다.
 
 ## 결과
@@ -44,3 +43,13 @@
 - 실제 `claude` CLI 2.1.332 로 확인: `system/init` 에 `pipeline` 서버 `connected` 와 도구 6개가 보이고, 가짜 Slack 데이터로 "이번 스레드에서 가리킨 조사 내용"을 물으면
   `slack_read_thread` → `slack_read_link` 순으로 불러 알리미 글과 "검토 목록 보기" 링크까지 찾아 답했다.
 - 실제 mujuhoney Slack 에서는 서버 반영 후 확인 필요.
+
+## 추가: 리비(Codex)에도 붙임 (2026-11-30, Evan "붙여보자!")
+- 이유: 리비도 "요구사항을 만족하는지"를 보는데, 요구사항이 "위의 내용"이나 링크로 오면 같은 문제가 생긴다.
+- 방법: 리뷰마다 같은 도구 서버에서 비밀값을 발급해 `codex exec` 에
+  `-c mcp_servers.pipeline.url=…`, `bearer_token_env_var="PIPELINE_TOOLS_TOKEN"`, `default_tools_approval_mode="approve"` 로 붙인다.
+  비밀값은 인자에 넣지 않고 환경변수로만 넘긴다. 리뷰가 끝나면 회수.
+- `--sandbox read-only` 는 그대로다. MCP 는 Codex 프로세스가 직접 부르므로 셸 샌드박스의 네트워크 차단과 무관하다.
+  `codex exec` 는 사람에게 승인을 물을 수 없어, 승인 모드가 기본이면 MCP 호출이 거절된다. 모든 도구가 읽기 전용이라 `approve` 로 미리 허용한다.
+- 확인: codex-cli 0.172.0 이 위 설정으로 읽기 전용 샌드박스에서 도구 서버에 붙어 `initialize` → `tools/list` 까지 하는 것을 확인했다.
+  실제 도구 호출은 OpenAI 로그인이 있는 서버에서만 확인할 수 있다 (리뷰 진행 줄·PR 댓글에서 확인 필요).
