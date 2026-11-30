@@ -71,7 +71,9 @@ const SPEC_SYSTEM = `너는 1인 창업자와 동업자를 돕는 프로덕트 �
 export const SpecRevisionSchema = z.object({
   reply: z
     .string()
-    .describe("스레드에 올릴 한국어 답 2~5줄. 무엇을 바꿨는지, 질문에 대한 답. 바꿀 게 없으면 그 이유"),
+    .describe(
+      "스레드에 올릴 한국어 답. 동료와 대화하듯 1~4줄. 질문엔 답하고, 고쳤으면 무엇을 왜 바꿨는지 한두 줄. PRD 내용을 다시 늘어놓지 않는다 (바뀐 점 목록은 봇이 따로 붙인다)",
+    ),
   spec: AppSpecSchema,
 });
 export type SpecRevision = z.infer<typeof SpecRevisionSchema>;
@@ -88,7 +90,10 @@ const REVISE_SYSTEM = `${SPEC_SYSTEM}
 - 질문이면 reply 에서 답하고, 스펙은 필요할 때만 바꾼다.
 - 사람이 결정한 open_questions 는 목록에서 빼고 스펙에 반영한다.
 - slug 는 사람이 바꾸라고 하지 않는 한 유지한다.
-- 사람이 반론하거나 새 정보를 주면 advice 도 다시 판단한다. 맞장구만 치지 말고 근거로 말한다.`;
+- 사람이 반론하거나 새 정보를 주면 advice 도 다시 판단한다. 맞장구만 치지 말고 근거로 말한다.
+- reply 는 사람과 나누는 대화다. 전체 PRD 는 이미 스레드 맨 위에 있고 바뀐 점 목록은 봇이 자동으로 붙이니, PRD 를 요약·반복하지 않는다.
+  같은 확인 질문을 매번 되풀이하지 않는다. 아직 답을 못 받은 결정이 있으면 꼭 필요할 때만 짧게 한 번 묻는다.
+- 바꿀 게 없으면 스펙을 그대로 돌려준다 (문구만 다듬는 것도 바꾸는 것이니 하지 않는다).`;
 
 export function revisionPrompt(idea: string, spec: AppSpec, history: SpecTurn[], message: string): string {
   const convo = history.map((t) => `${t.role === "user" ? "사람" : "PM"}: ${t.text}`).join("\n");

@@ -4,7 +4,7 @@ import { approveChange, rejectChange, requestChange } from "../flows/change.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
-import { cancelDraft, launchDraft, reviseDraft, startDraft } from "../flows/draft.js";
+import { cancelDraft, launchDraft, reviseDraft, showDraft, startDraft } from "../flows/draft.js";
 import { askBeforeDraft, confirmIdea, declineIdea } from "../flows/intent.js";
 import { handleReviewerMention } from "../flows/review.js";
 import { githubTools, SlackReader, slackTools } from "../integrations/agenttools.js";
@@ -15,6 +15,7 @@ import {
   ACTION_DELETE,
   ACTION_DRAFT_CANCEL,
   ACTION_DRAFT_LAUNCH,
+  ACTION_DRAFT_SHOW,
   ACTION_IDEA_CONFIRM,
   ACTION_IDEA_DECLINE,
   ACTION_REJECT,
@@ -379,6 +380,11 @@ export function createSlackApp(
     }
     const draftId = Number((action as { value?: string }).value);
     void deps.queue.run(`draft-${draftId}`, () => launchDraft(full, draftId, body.user.id)).catch(fail("launch"));
+  });
+
+  app.action(ACTION_DRAFT_SHOW, async ({ ack, action }) => {
+    await ack();
+    void showDraft(full, Number((action as { value?: string }).value)).catch(fail("show"));
   });
 
   app.action(ACTION_DRAFT_CANCEL, async ({ ack, body, action, respond }) => {

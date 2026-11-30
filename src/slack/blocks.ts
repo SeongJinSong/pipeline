@@ -7,6 +7,7 @@ export const ACTION_REJECT = "change_reject";
 export const ACTION_DELETE = "app_delete";
 export const ACTION_DRAFT_LAUNCH = "draft_launch";
 export const ACTION_DRAFT_CANCEL = "draft_cancel";
+export const ACTION_DRAFT_SHOW = "draft_show";
 export const ACTION_TOSS_RUN = "toss_console_run";
 export const ACTION_IDEA_CONFIRM = "idea_confirm";
 export const ACTION_IDEA_DECLINE = "idea_decline";
@@ -177,13 +178,9 @@ export function deleteConfirmBlocks(app: AppRecord): unknown[] {
 }
 
 /** PRD 스레드의 PRD 카드: 스펙 + [🚀 이대로 출시] [접기] */
-export function draftBlocks(
-  spec: AppSpec,
-  draftId: number,
-  opts: { version: number; reply?: string },
-): unknown[] {
+/** 전체 PRD 카드. 스레드 맨 위에 한 번 올리고, 고칠 때마다 이 메시지를 최신 버전으로 바꿔 둔다. */
+export function draftBlocks(spec: AppSpec, draftId: number, opts: { version: number }): unknown[] {
   return [
-    ...(opts.reply ? [section(opts.reply), { type: "divider" }] : []),
     section(`📋 *PRD v${opts.version}*`),
     ...adviceBlocks(spec.advice),
     ...specBlocks(spec),
@@ -195,38 +192,76 @@ export function draftBlocks(
           text:
             spec.advice.verdict === "buy" || spec.advice.verdict === "drop"
               ? "이 스레드에 답하면 같이 더 따져보거나 방향을 바꿀 수 있어요. 그래도 만들겠다면 출시를 눌러주세요."
-              : "이 스레드에 답하면 PRD를 고쳐요 (질문해도 돼요). 마음에 들면 출시를 눌러주세요.",
+              : "이 스레드에 답하면 PRD를 고쳐요 (질문해도 돼요). 고친 내용은 바뀐 점만 보여드리고, 이 메시지는 늘 최신 PRD로 바꿔 둘게요.",
         },
       ],
     },
-    {
-      type: "actions",
-      elements: [
-        {
-          type: "button",
-          action_id: ACTION_DRAFT_LAUNCH,
-          style: "primary",
-          text: { type: "plain_text", text: "🚀 이대로 출시" },
-          value: String(draftId),
-          confirm: {
-            title: { type: "plain_text", text: "이 PRD로 출시할까요?" },
-            text: {
-              type: "mrkdwn",
-              text: "GitHub 레포, Slack 채널, Vercel 프로젝트를 만들고 MVP 구현을 시작해요.",
-            },
-            confirm: { type: "plain_text", text: "출시" },
-            deny: { type: "plain_text", text: "취소" },
-          },
-        },
-        {
-          type: "button",
-          action_id: ACTION_DRAFT_CANCEL,
-          text: { type: "plain_text", text: "접기" },
-          value: String(draftId),
-        },
-      ],
-    },
+    draftActions(draftId, false),
   ];
+}
+
+/**
+ * 스레드에서 PRD를 고친 뒤의 답: 대화하듯 답 + 바뀐 점만. 전체 PRD는 다시 올리지 않는다.
+ * changes 가 비면 스펙은 그대로라 답만 보낸다.
+ */
+export function revisionBlocks(
+  draftId: number,
+  opts: { reply: string; changes: string[]; from: number; to: number },
+): unknown[] {
+  if (!opts.changes.length) return [section(opts.reply)];
+  const shown = opts.changes.slice(0, 15);
+  const more = opts.changes.length - shown.length;
+  return [
+    section(opts.reply),
+    section(
+      `*바뀐 점* (PRD v${opts.from} → v${opts.to})\n${shown.join("\n")}${more > 0 ? `\n…외 ${more}개` : ""}`,
+    ),
+    {
+      type: "context",
+      elements: [{ type: "mrkdwn", text: "스레드 맨 위 PRD 메시지를 최신 버전으로 바꿔 뒀어요." }],
+    },
+    draftActions(draftId, true),
+  ];
+}
+
+function draftActions(draftId: number, showFull: boolean): unknown {
+  return {
+    type: "actions",
+    elements: [
+      {
+        type: "button",
+        action_id: ACTION_DRAFT_LAUNCH,
+        style: "primary",
+        text: { type: "plain_text", text: "🚀 이대로 출시" },
+        value: String(draftId),
+        confirm: {
+          title: { type: "plain_text", text: "이 PRD로 출시할까요?" },
+          text: {
+            type: "mrkdwn",
+            text: "GitHub 레포, Slack 채널, Vercel 프로젝트를 만들고 MVP 구현을 시작해요.",
+          },
+          confirm: { type: "plain_text", text: "출시" },
+          deny: { type: "plain_text", text: "취소" },
+        },
+      },
+      ...(showFull
+        ? [
+            {
+              type: "button",
+              action_id: ACTION_DRAFT_SHOW,
+              text: { type: "plain_text", text: "📋 전체 PRD 보기" },
+              value: String(draftId),
+            },
+          ]
+        : []),
+      {
+        type: "button",
+        action_id: ACTION_DRAFT_CANCEL,
+        text: { type: "plain_text", text: "접기" },
+        value: String(draftId),
+      },
+    ],
+  };
 }
 
 /** 앱인토스 콘솔에서 바뀌는 작업: 계획 + [실행]/[취소] */
