@@ -100,7 +100,7 @@ describe("Slack 읽기 도구", () => {
   it("채널 이름으로 최근 글을 오래된 순으로 읽는다", async () => {
     const { slack, calls } = fakeSlack();
     const tools = slackTools(new SlackReader(slack as never));
-    const out = await tool(tools, "slack_read_channel").handler({ channel: "#1_구천동벌꿀", limit: 500 }, scope);
+    const out = (await tool(tools, "slack_read_channel").handler({ channel: "#1_구천동벌꿀", limit: 500 }, scope)) as string;
     expect(calls).toEqual(["history C1 200"]);
     expect(out.indexOf("이 링크 읽어줘")).toBeLessThan(out.indexOf("후보 25건"));
     expect(out).toContain("before_ts=1.0");

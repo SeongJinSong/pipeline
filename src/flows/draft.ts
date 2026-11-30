@@ -1,4 +1,5 @@
 import { AppSpecSchema, type AppSpec, type SpecTurn } from "../integrations/claude.js";
+import { fetchImages, type SlackFileLike } from "../integrations/slackimages.js";
 import { draftBlocks, revisionBlocks } from "../slack/blocks.js";
 import type { DraftRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
@@ -20,13 +21,17 @@ export const draftHistory = (d: DraftRecord): SpecTurn[] => JSON.parse(d.history
 /** rootTs: 스레드를 달 메시지 (/newapp 이 올린 메시지 또는 @파피 멘션 메시지) */
 export async function startDraft(
   deps: Deps,
-  args: { idea: string; userId: string; channel: string; rootTs: string },
+  args: { idea: string; userId: string; channel: string; rootTs: string; files?: SlackFileLike[] },
 ): Promise<DraftRecord> {
   const { store, claude, notifier } = deps;
-  const draft = store.createDraft({ channel_id: args.channel, thread_ts: args.rootTs, idea: args.idea, created_by: args.userId });
-  const status = await notifier.post(args.channel, "📝 PRD 정리 중… (1~2분)", { threadTs: args.rootTs });
+  const { images, failed } = await fetchImages(args.files, notifier.download?.bind(notifier));
+  const idea = withImageMark(args.idea, images.length);
+  const draft = store.createDraft({ channel_id: args.channel, thread_ts: args.rootTs, idea, created_by: args.userId });
+  const status = await notifier.post(args.channel, `📝 PRD 정리 중… (1~2분)${imageStatus(images.length, failed)}`, {
+    threadTs: args.rootTs,
+  });
   try {
-    const spec = await claude.ideaToSpec(args.idea);
+    const spec = await claude.ideaToSpec(idea, images);
     store.updateDraft(draft.id, { spec_json: JSON.stringify(spec), prd_ts: status, prd_version: 1 });
     await notifier.update(args.channel, status, `📋 ${spec.name} PRD 초안`, draftBlocks(spec, draft.id, { version: 1 }));
   } catch (err) {
@@ -38,7 +43,11 @@ export async function startDraft(
 }
 
 /** 스레드 대화로 PRD 수정 */
-export async function reviseDraft(deps: Deps, draftId: number, args: { userId: string; message: string }): Promise<void> {
+export async function reviseDraft(
+  deps: Deps,
+  draftId: number,
+  args: { userId: string; message: string; files?: SlackFileLike[] },
+): Promise<void> {
   const { store, claude, notifier } = deps;
   const draft = store.getDraft(draftId);
   if (!draft) return;
@@ -46,13 +55,18 @@ export async function reviseDraft(deps: Deps, draftId: number, args: { userId: s
     await notifier.post(draft.channel_id, statusNote(draft), { threadTs: draft.thread_ts });
     return;
   }
-  const status = await notifier.post(draft.channel_id, "✏️ PRD 반영 중…", { threadTs: draft.thread_ts });
+  const { images, failed } = await fetchImages(args.files, notifier.download?.bind(notifier));
+  const message = withImageMark(args.message || "(글 없이 이미지만 보냄)", images.length);
+  const status = await notifier.post(draft.channel_id, `✏️ PRD 반영 중…${imageStatus(images.length, failed)}`, {
+    threadTs: draft.thread_ts,
+  });
   try {
     const history = draftHistory(draft);
-    const revision = await claude.reviseSpec(draft.idea, draftSpec(draft), history, args.message);
+    const revision = await claude.reviseSpec(draft.idea, draftSpec(draft), history, message, images);
     const next: SpecTurn[] = [
       ...history,
-      { role: "user" as const, text: args.message },
+      // 이미지는 이번에만 넘긴다. 다음 대화에는 "이미지 N장" 표시만 남는다 (이미지 내용은 Claude 답에 녹아 있다)
+      { role: "user" as const, text: message },
       { role: "assistant" as const, text: revision.reply },
     ].slice(-MAX_HISTORY);
     // 그 사이 출시 버튼이 눌렸으면 덮어쓰지 않는다
@@ -147,6 +161,18 @@ export async function cancelDraft(deps: Deps, draftId: number, userId: string): 
   if (!draft || draft.status !== "drafting") return;
   deps.store.updateDraft(draftId, { status: "cancelled" });
   await deps.notifier.post(draft.channel_id, `🛑 <@${userId}> 님이 이 아이디어를 접었어요.`, { threadTs: draft.thread_ts });
+}
+
+/** 대화 기록·아이디어에 남기는 표시. 이미지 자체는 DB 에 넣지 않는다 */
+function withImageMark(text: string, count: number): string {
+  return count ? `${text}\n(이미지 ${count}장 첨부)` : text;
+}
+
+/** 진행 메시지 뒤에 붙는 이미지 상태 */
+function imageStatus(count: number, failed: string[]): string {
+  const ok = count ? ` 🖼️ 이미지 ${count}장 같이 볼게요.` : "";
+  const bad = failed.length ? `\n⚠️ 이미지를 못 열었어요: ${failed.join(" / ")}` : "";
+  return ok + bad;
 }
 
 function statusNote(d: DraftRecord): string {
