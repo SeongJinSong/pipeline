@@ -92,7 +92,7 @@ sudo bash /home/pipeline/pipeline/deploy/apps-setup.sh earnandrich.co.kr pipelin
 |---|---|
 | 앱 실행 사용자 | `apps` (로그인 불가, 봇 홈 `/home/pipeline` 못 읽음) |
 | 앱 폴더 | `/srv/apps/<앱>/releases/*`, `current`, `.env` (DB 접속 문자열, apps 만 읽음) |
-| 서비스 | `app-<앱>` (메모리 256MB, 127.0.0.1:41xx), `cloudflared` |
+| 서비스 | `app-<앱>` (메모리 기본 256MB, 앱 `backend/package.json` 의 `pipeline.memoryMax` 로 64~1024M, 127.0.0.1:41xx), `cloudflared` |
 | 봇 권한 | `sudo -n /usr/local/sbin/pipeline-app-deploy` 하나만 (`/etc/sudoers.d/pipeline-apps`) |
 
 ## 앱 DB 만들기 (앱마다 한 번)
