@@ -50,6 +50,16 @@ if [[ -f src/migrate.mjs ]]; then
   as_apps "$NODE" --env-file="$APP/.env" src/migrate.mjs
 fi
 
+# 메모리 상한: 기본 256M. 앱이 backend/package.json 의 "pipeline": { "memoryMax": "640M" } 로 올릴 수 있다
+# (예: claude -p 를 부르는 앱, docs/plans/0009). 앱 레포가 정하는 값이라 64M~1024M 만 받는다.
+MEM=$("$NODE" -e 'try{const m=require(process.argv[1]).pipeline?.memoryMax;process.stdout.write(typeof m==="string"?m:"")}catch{}' "$REL/package.json")
+if [[ $MEM =~ ^([0-9]{2,4})M$ ]] && (( BASH_REMATCH[1] >= 64 && BASH_REMATCH[1] <= 1024 )); then
+  :
+else
+  [[ -n $MEM ]] && echo "⚠️ pipeline.memoryMax 값($MEM)이 64M~1024M 가 아니라 256M 로 둡니다" >&2
+  MEM=256M
+fi
+
 cat > "/etc/systemd/system/$UNIT.service" <<UNITEOF
 [Unit]
 Description=pipeline app backend $SLUG
@@ -64,7 +74,7 @@ Environment=PORT=$PORT NODE_ENV=production
 ExecStart=$NODE src/server.mjs
 Restart=on-failure
 RestartSec=3
-MemoryMax=256M
+MemoryMax=$MEM
 CPUWeight=50
 NoNewPrivileges=yes
 ProtectSystem=strict
