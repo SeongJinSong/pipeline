@@ -19,6 +19,7 @@ Slack (mujuhoney)
   ├─ src/slack/app.ts        /newapp, /apps, @멘션, 배포·닫기 버튼, 권한 확인
   ├─ src/flows/launch.ts     아이디어 → 스펙 → 레포 → 채널 → Vercel → AWS 설정 → 첫 MVP
   ├─ src/flows/change.ts     요구사항 → 브랜치 → 에이전트 → PR → 프리뷰 → 승인/머지
+  ├─ src/integrations/toolserver.ts + agenttools.ts  에이전트용 읽기 전용 도구 서버 (Slack·이 레포 이슈, 127.0.0.1 MCP, 작업마다 비밀값)
   ├─ src/integrations/
   │    claude.ts             아이디어 → AppSpec (로컬 `claude -p --json-schema`, 또는 Messages API)
   │    agent.ts              클론한 레포를 Claude가 직접 수정·빌드

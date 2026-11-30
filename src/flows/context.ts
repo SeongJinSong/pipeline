@@ -6,6 +6,7 @@ import type { AppsInTossClient } from "../integrations/appsintoss.js";
 import type { TossConsoleClient } from "../integrations/tossconsole.js";
 import type { runCodingAgent } from "../integrations/agent.js";
 import type { ReviewRunner } from "../integrations/codex.js";
+import type { ToolGrant, ToolScope } from "../integrations/toolserver.js";
 import type { Store } from "../store.js";
 import type { SerialQueue } from "../util/serial.js";
 
@@ -42,4 +43,6 @@ export interface Deps {
    */
   runReview?: ReviewRunner;
   reviewerNotifier?: Notifier;
+  /** 코드 수정 에이전트에게 줄 읽기 전용 도구(Slack·GitHub 이슈). 작업마다 grant → 끝나면 revoke */
+  agentTools?: { grant(scope: ToolScope): Promise<ToolGrant> };
 }
