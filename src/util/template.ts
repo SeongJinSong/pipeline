@@ -4,6 +4,11 @@ import { join } from "node:path";
 export const TEMPLATE_DIR = new URL("../../templates/app/", import.meta.url).pathname;
 /** 앱인토스(토스 미니앱)로도 내는 앱에 덧씌우는 파일 */
 export const TOSS_TEMPLATE_DIR = new URL("../../templates/toss/", import.meta.url).pathname;
+/** 백엔드를 기존 EC2 + shared-postgres 에 올리는 앱에 덧씌우는 파일 (docs/plans/0008) */
+export const EC2_TEMPLATE_DIR = new URL("../../templates/ec2/", import.meta.url).pathname;
+
+/** 백엔드 없음 / AWS Lambda + DynamoDB (Terraform) / 기존 EC2 + shared-postgres */
+export type BackendKind = "none" | "lambda" | "ec2";
 /** 템플릿이 넣는 앱인토스 SDK 버전 (ait deploy 는 1.4.0 이상 필요) */
 export const APPS_IN_TOSS_SDK_VERSION = "^3.11.0";
 
@@ -17,15 +22,16 @@ export function render(text: string, vars: TemplateVars): string {
 export async function renderTemplate(
   dest: string,
   vars: TemplateVars,
-  { withBackend, withToss = false }: { withBackend: boolean; withToss?: boolean },
+  { backend, withToss = false }: { backend: BackendKind; withToss?: boolean },
 ): Promise<void> {
   await cp(TEMPLATE_DIR, dest, { recursive: true });
   if (withToss) await addTossOverlay(dest);
-  if (!withBackend) {
+  if (backend !== "lambda") {
     for (const p of ["backend", "infra", ".github/workflows/backend.yml"]) {
       await rm(join(dest, p), { recursive: true, force: true });
     }
   }
+  if (backend === "ec2") await addEc2Overlay(dest);
   for (const file of await walk(dest)) {
     const text = await readFile(file, "utf8");
     const out = render(text, vars);
@@ -63,3 +69,14 @@ async function addTossOverlay(dest: string): Promise<void> {
   const ignore = join(dest, ".gitignore");
   await appendFile(ignore, "\n# 앱인토스 번들\n*.ait\nweb/out/\n");
 }
+
+/** 기존 EC2 + shared-postgres 백엔드: backend/ 서버 골격, CLAUDE.md/README 안내 */
+async function addEc2Overlay(dest: string): Promise<void> {
+  await cp(join(EC2_TEMPLATE_DIR, "backend"), join(dest, "backend"), { recursive: true });
+  await appendFile(join(dest, "CLAUDE.md"), await readFile(join(EC2_TEMPLATE_DIR, "CLAUDE.ec2.md"), "utf8"));
+  await appendFile(join(dest, "README.md"), await readFile(join(EC2_TEMPLATE_DIR, "README.ec2.md"), "utf8"));
+  await appendFile(join(dest, ".gitignore"), "\n# 백엔드\nbackend/node_modules/\n");
+}
+
+/** shared-postgres 의 앱 DB·사용자 이름: app_<slug, - 는 _> (deploy/provision-app-db.sh 와 같은 규칙) */
+export const appDbName = (slug: string) => `app_${slug.replace(/-/g, "_")}`;

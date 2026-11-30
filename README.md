@@ -25,7 +25,7 @@ Evan과 동업자가 같은 Slack(mujuhoney)에서 같이 씁니다.
    │    → PR(Closes #이슈) → Vercel 프리뷰 (이슈·PR은 Project 보드에 In Progress)
    ├─ (리뷰어 켜면) 리비(Codex)가 같은 스레드에 리뷰 → 파피가 반영 → 다시 리뷰 (최대 2번, PR 댓글에도)
    ├─ 같은 스레드에서 @파피 버튼 더 크게  → 같은 PR에 이어서 수정
-   └─ [🚀 배포] 버튼 → main 머지 → Vercel 프로덕션 (+ AWS 백엔드) 자동 배포
+   └─ [🚀 배포] 버튼 → main 머지 → Vercel 프로덕션 (+ 백엔드: 기존 EC2 + shared-postgres) 자동 배포
 ```
 
 자세한 설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

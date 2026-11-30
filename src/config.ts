@@ -71,6 +71,23 @@ const schema = z.object({
   /** infra/bootstrap 에서 만든 Terraform state 버킷 */
   AWS_TF_STATE_BUCKET: z.string().optional(),
 
+  // 앱 백엔드를 어디에 올릴지 (docs/plans/0008)
+  /** ec2 = 기존 EC2(이 봇 서버) + shared-postgres (기본, 추가 비용 없음). lambda = AWS Lambda + DynamoDB (Terraform) */
+  APPS_BACKEND: z.enum(["ec2", "lambda"]).default("ec2"),
+  /** 앱 API 주소 도메인: https://api-<slug>.<APPS_DOMAIN> (Cloudflare Tunnel) */
+  APPS_DOMAIN: z.string().default("earnandrich.co.kr"),
+  /**
+   * 서버 준비(deploy/apps-setup.sh, Cloudflare Tunnel)가 끝났으면 true. false 면 출시 때 백엔드 코드만 만들고 서버 배포는 건너뛴다.
+   */
+  APPS_EC2_READY: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /** 루트로 앱 백엔드를 배포하는 명령 (sudoers 로 이것만 허용). 인자: <slug> <port> <backend 폴더> */
+  APPS_DEPLOY_COMMAND: z.string().default("sudo -n /usr/local/sbin/pipeline-app-deploy"),
+  /** 앱 백엔드 포트는 APPS_PORT_BASE + 앱 id */
+  APPS_PORT_BASE: z.coerce.number().int().default(4100),
+
   // 앱인토스 (선택: 토스 미니앱으로 내는 앱)
   /** 앱인토스 콘솔 워크스페이스 → '키' 메뉴에서 발급한 API 키. 없으면 번들 업로드를 건너뛴다 */
   APPS_IN_TOSS_API_KEY: z.string().optional(),
@@ -137,3 +154,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 export const reviewerEnabled = (c: Config) => Boolean(c.REVIEWER_SLACK_BOT_TOKEN && c.REVIEWER_SLACK_APP_TOKEN);
 
 export const awsEnabled = (c: Config) => Boolean(c.AWS_DEPLOY_ROLE_ARN && c.AWS_TF_STATE_BUCKET);
+
+/** 새 앱의 백엔드를 어디에 만들지. lambda 인데 AWS 설정이 없으면 만들 수 없다(null). */
+export function backendTarget(c: Config): "ec2" | "lambda" | null {
+  if (c.APPS_BACKEND === "ec2") return "ec2";
+  return awsEnabled(c) ? "lambda" : null;
+}
+
+export const appApiUrl = (c: Pick<Config, "APPS_DOMAIN">, slug: string) => `https://api-${slug}.${c.APPS_DOMAIN}`;

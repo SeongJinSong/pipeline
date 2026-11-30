@@ -8,6 +8,7 @@ import { changeBlocks } from "../slack/blocks.js";
 import type { Deps } from "./context.js";
 import { describeError } from "../util/errors.js";
 import { uploadTossBundle } from "./toss.js";
+import { deployEc2Backend } from "./appbackend.js";
 import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
 import { announceLoopEnd, reviewEnabled, scheduleReview } from "./review.js";
 
@@ -282,7 +283,29 @@ export function approveChange(deps: Deps, changeId: number, userId: string): Pro
       );
     }
     await releaseTossBundle(deps, app, current, sha);
+    await releaseEc2Backend(deps, app, current);
   });
+}
+
+/** 백엔드를 기존 EC2 에 올리는 앱이면 머지된 기본 브랜치의 backend/ 를 배포한다 (docs/plans/0008) */
+async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<void> {
+  if (app.backend_host !== "ec2") return;
+  const dir = join(deps.config.WORKSPACE_DIR, app.slug, `backend-${change.id}-${Date.now()}`);
+  try {
+    await mkdir(dir, { recursive: true });
+    await deps.github.clone(app.repo, dir);
+    const note = await deployEc2Backend(deps.config, app, dir);
+    if (note) await deps.notifier.post(app.slack_channel_id, note, { threadTs: change.slack_thread_ts });
+  } catch (err) {
+    console.error(err);
+    await deps.notifier.post(
+      app.slack_channel_id,
+      `⚠️ 백엔드 배포를 준비하지 못했어요.\n\`\`\`${describeError(err).slice(0, 800)}\`\`\``,
+      { threadTs: change.slack_thread_ts },
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 /** 머지된 기본 브랜치가 앱인토스 미니앱이면 번들을 올린다. 사용자 공개(출시)는 콘솔에서 사람이 한다 */

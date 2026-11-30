@@ -17,7 +17,7 @@ const vars = {
 
 it("백엔드 없는 앱은 backend/infra/워크플로를 빼고 자리표시자를 채운다", async () => {
   const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
-  await renderTemplate(dir, vars, { withBackend: false });
+  await renderTemplate(dir, vars, { backend: "none" });
   expect(existsSync(join(dir, "backend"))).toBe(false);
   expect(existsSync(join(dir, "infra"))).toBe(false);
   expect(existsSync(join(dir, ".github/workflows/backend.yml"))).toBe(false);
@@ -28,7 +28,7 @@ it("백엔드 없는 앱은 backend/infra/워크플로를 빼고 자리표시자
 
 it("백엔드 있는 앱은 Terraform에 slug/리전이 들어간다", async () => {
   const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
-  await renderTemplate(dir, vars, { withBackend: true });
+  await renderTemplate(dir, vars, { backend: "lambda" });
   const tf = await readFile(join(dir, "infra/main.tf"), "utf8");
   expect(tf).toContain('default = "run-crew"');
   expect(tf).toContain('default = "ap-northeast-2"');
@@ -37,7 +37,7 @@ it("백엔드 있는 앱은 Terraform에 slug/리전이 들어간다", async () 
 
 it("이슈 템플릿·PR 템플릿·docs/plans 규칙이 모든 앱에 들어간다", async () => {
   const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
-  await renderTemplate(dir, vars, { withBackend: false });
+  await renderTemplate(dir, vars, { backend: "none" });
   for (const f of [
     ".github/ISSUE_TEMPLATE/feature.yml",
     ".github/ISSUE_TEMPLATE/bug.yml",
@@ -56,12 +56,12 @@ it("이슈 템플릿·PR 템플릿·docs/plans 규칙이 모든 앱에 들어간
 
 it("앱인토스 앱은 config·정적 내보내기·build:ait·운영 문서가 들어가고, 웹 앱에는 없다", async () => {
   const web = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
-  await renderTemplate(web, vars, { withBackend: false });
+  await renderTemplate(web, vars, { backend: "none" });
   expect(existsSync(join(web, "web/apps-in-toss.config.ts"))).toBe(false);
   expect(existsSync(join(web, "docs/apps-in-toss.md"))).toBe(false);
 
   const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
-  await renderTemplate(dir, vars, { withBackend: false, withToss: true });
+  await renderTemplate(dir, vars, { backend: "none", withToss: true });
   const config = await readFile(join(dir, "web/apps-in-toss.config.ts"), "utf8");
   expect(config).toContain('appName: "run-crew"');
   expect(config).toContain('webBundleDir: "out"');
@@ -76,5 +76,26 @@ it("앱인토스 앱은 config·정적 내보내기·build:ait·운영 문서가
   expect(await readFile(join(dir, ".gitignore"), "utf8")).toContain("*.ait");
   for (const f of ["web/apps-in-toss.config.ts", "docs/apps-in-toss.md", "CLAUDE.md", "README.md"]) {
     expect(await readFile(join(dir, f), "utf8"), f).not.toMatch(/__[A-Z_]+__/);
+  }
+});
+
+it("EC2 백엔드 앱은 Lambda·Terraform 대신 Node 서버·마이그레이션이 들어간다 (0008)", async () => {
+  const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
+  await renderTemplate(
+    dir,
+    { ...vars, APPS_DOMAIN: "earnandrich.co.kr", APP_DB: "app_run_crew" },
+    { backend: "ec2" },
+  );
+  expect(existsSync(join(dir, "infra"))).toBe(false);
+  expect(existsSync(join(dir, ".github/workflows/backend.yml"))).toBe(false);
+  expect(existsSync(join(dir, "backend/src/index.mjs"))).toBe(false);
+  expect(existsSync(join(dir, "backend/src/server.mjs"))).toBe(true);
+  expect(existsSync(join(dir, "backend/migrations/001_init.sql"))).toBe(true);
+  const claude = await readFile(join(dir, "CLAUDE.md"), "utf8");
+  expect(claude).toContain("기존 EC2 + shared-postgres");
+  expect(claude).toContain("https://api-run-crew.earnandrich.co.kr");
+  expect(claude).toContain("`app_run_crew`");
+  for (const f of ["CLAUDE.md", "README.md", "backend/src/server.mjs", "backend/package.json"]) {
+    expect(await readFile(join(dir, f), "utf8")).not.toMatch(/__[A-Z_]+__/);
   }
 });
