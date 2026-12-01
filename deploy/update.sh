@@ -18,6 +18,8 @@ if [[ "$before" == "$after" ]]; then
 fi
 sudo -u "$PIPELINE_USER" git -C "$APP_DIR" log --oneline "$before..$after"
 sudo -u "$PIPELINE_USER" bash -lc "cd '$APP_DIR' && npm ci"
+# 스크린샷용 헤드리스 Chromium (빠진 라이브러리·새 playwright-core 버전의 브라우저만 받는다)
+bash "$APP_DIR/deploy/browser-setup.sh" || echo "⚠️ 브라우저 준비에 실패했어요. 봇은 그대로 재시작해요 (스크린샷 도구만 안 됨)."
 # 앱 백엔드 배포 스크립트를 쓰는 서버면 root 소유 사본도 최신으로 (docs/plans/0008)
 if [[ -f /usr/local/sbin/pipeline-app-deploy ]]; then
   install -o root -g root -m 755 "$APP_DIR/deploy/app-deploy.sh" /usr/local/sbin/pipeline-app-deploy

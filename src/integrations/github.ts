@@ -176,6 +176,29 @@ export class GitHub {
     return data.sha;
   }
 
+  /** PR 상태. 봇 밖(GitHub 화면)에서 머지·닫힌 것을 알아채는 데 쓴다 */
+  async getPr(fullName: string, prNumber: number): Promise<PrInfo> {
+    const [owner, repo] = fullName.split("/");
+    const { data } = await this.octokit.pulls.get({ owner, repo, pull_number: prNumber });
+    return {
+      state: data.state === "open" ? "open" : "closed",
+      merged: Boolean(data.merged),
+      mergeSha: data.merge_commit_sha ?? null,
+      headSha: data.head.sha,
+    };
+  }
+
+  /** base 커밋 뒤로 head(브랜치) 에만 있는 커밋 수. 브랜치가 없으면 0 */
+  async commitsAhead(fullName: string, base: string, head: string): Promise<number> {
+    const [owner, repo] = fullName.split("/");
+    try {
+      const { data } = await this.octokit.repos.compareCommits({ owner, repo, base, head });
+      return data.ahead_by;
+    } catch {
+      return 0;
+    }
+  }
+
   async closePr(fullName: string, prNumber: number): Promise<void> {
     const [owner, repo] = fullName.split("/");
     await this.octokit.pulls.update({ owner, repo, pull_number: prNumber, state: "closed" });
@@ -224,6 +247,15 @@ export class GitHub {
       key_id: key.key_id,
     });
   }
+}
+
+export interface PrInfo {
+  state: "open" | "closed";
+  merged: boolean;
+  /** 머지 커밋 (squash 면 main 의 그 커밋) */
+  mergeSha: string | null;
+  /** PR 이 머지·닫힐 때의 브랜치 끝. 그 뒤에 같은 브랜치에 올린 커밋은 PR 에 안 들어간다 */
+  headSha: string;
 }
 
 export async function configureGitIdentity(dir: string): Promise<void> {

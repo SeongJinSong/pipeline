@@ -7,6 +7,7 @@ import type { TossConsoleClient } from "../integrations/tossconsole.js";
 import type { runCodingAgent } from "../integrations/agent.js";
 import type { ReviewRunner } from "../integrations/codex.js";
 import type { ToolGrant, ToolScope } from "../integrations/toolserver.js";
+import type { ShotCollector } from "../integrations/browser.js";
 import type { Store } from "../store.js";
 import type { SerialQueue } from "../util/serial.js";
 
@@ -22,6 +23,8 @@ export interface Notifier {
   permalink?(channel: string, ts: string): Promise<string | undefined>;
   /** Slack 에 올린 파일 받기 (files:read 필요) */
   download?(url: string): Promise<Buffer>;
+  /** 스레드에 이미지 올리기 (files:write 필요). 찍은 휴대폰 화면을 사람이 보게 */
+  upload?(channel: string, threadTs: string, files: Array<{ name: string; data: Buffer; title: string }>, comment?: string): Promise<void>;
 }
 
 export interface Deps {
@@ -45,4 +48,6 @@ export interface Deps {
   reviewerNotifier?: Notifier;
   /** 코드 수정 에이전트에게 줄 읽기 전용 도구(Slack·GitHub 이슈). 작업마다 grant → 끝나면 revoke */
   agentTools?: { grant(scope: ToolScope): Promise<ToolGrant> };
+  /** 에이전트가 browser_screenshot 으로 찍은 화면 (grant 별). 작업이 끝나면 스레드에 올린다 */
+  shots?: ShotCollector;
 }

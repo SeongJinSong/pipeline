@@ -9,6 +9,8 @@ date: 2026-11-28
 
 | 이슈 | 제목 | 영역 | 위험도 | 선행 / 막힘 |
 |---|---|---|---|---|
+| #41 | 파피·리비가 작업 서버에서 휴대폰 화면 스크린샷을 찍고 Slack 에 올리기 | infra | 🔴 | 0011 PR, 병합 후 update.sh + Slack files:write |
+| #42 | GitHub 에서 직접 머지된 PR 을 알아채고 후속 PR·백엔드 배포하기 | bot | 🟡 | 0012 PR (#41 과 같은 PR) |
 | #18 | 서버(pipeline-bot)에 최신 main 배포 | infra | 🔴 | 사람이 실행 |
 | #19 | 리비 리뷰 → 파피 수정 루프 실제 PR 에서 확인 | reviewer | 🟡 | #18 |
 | #20 | 앱인토스 콘솔 작업을 Slack 에서 실제로 테스트 | toss | 🔴 | #18, Slack `files:read` 재설치 |

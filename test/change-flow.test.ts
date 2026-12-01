@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Config } from "../src/config.js";
-import { approveChange, rejectChange, requestChange } from "../src/flows/change.js";
+import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChange } from "../src/flows/change.js";
 import type { Deps, Notifier } from "../src/flows/context.js";
 import { configureGitIdentity } from "../src/integrations/github.js";
 import { findTossProject } from "../src/integrations/appsintoss.js";
@@ -13,7 +13,7 @@ import { SerialQueue } from "../src/util/serial.js";
 
 /** 로컬 bare 레포를 원격처럼 쓰는 가짜 GitHub */
 function fakeGitHub(remote: string) {
-  const prs: Array<{ number: number; head: string; state: string; body?: string }> = [];
+  const prs: Array<{ number: number; head: string; state: string; body?: string; headSha?: string }> = [];
   const issues: Array<{ number: number; title: string; body: string; state: string; comments: string[]; labels: string[] }> = [];
   const labels: string[] = [];
   const board: Array<{ number: number; status?: string }> = [];
@@ -61,6 +61,15 @@ function fakeGitHub(remote: string) {
       return "merged-sha";
     },
     async closePr() {},
+    async getPr(_repo: string, n: number) {
+      const p = prs.find((x) => x.number === n)!;
+      const headSha = p.headSha ?? (await exec("git", ["rev-parse", p.head], { cwd: remote })).stdout.trim();
+      return { state: p.state === "open" ? "open" : "closed", merged: p.state === "merged", mergeSha: "merged-sha", headSha };
+    },
+    async commitsAhead(_repo: string, base: string, head: string) {
+      const r = await exec("git", ["rev-list", "--count", `${base}..${head}`], { cwd: remote }).catch(() => undefined);
+      return r ? Number(r.stdout.trim()) : 0;
+    },
     async headSha(dir: string) {
       return (await exec("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
     },
@@ -272,6 +281,7 @@ describe("요구사항 → PR → 승인 흐름", () => {
         granted.push(scope);
         return {
           servers: { pipeline: { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer s" } } },
+          id: "g1",
           revoke: () => void revoked++,
         };
       },
@@ -346,5 +356,114 @@ describe("요구사항 → PR → 승인 흐름", () => {
     expect(gh.prs[0].body).toContain(`docs/plans/change-${change.id}-add-footer.md`);
     expect(gh.prs[0].body).not.toContain("Closes");
     expect(gh.board).toHaveLength(0); // 보드 없는 앱
+  });
+
+  /** GitHub 화면에서 squash 머지한 것처럼: main 에 브랜치 내용을 한 커밋으로 올리고, PR 은 merged 로 */
+  async function mergeOnGitHub(prNumber: number) {
+    const pr = gh.prs.find((p) => p.number === prNumber)!;
+    const tmp = join(deps.config.WORKSPACE_DIR, "..", `gh-merge-${prNumber}`);
+    await exec("git", ["clone", remote, tmp]);
+    await configureGitIdentity(tmp);
+    pr.headSha = (await exec("git", ["rev-parse", `origin/${pr.head}`], { cwd: tmp })).stdout.trim();
+    await exec("git", ["merge", "--squash", `origin/${pr.head}`], { cwd: tmp });
+    await exec("git", ["commit", "-m", `squash #${prNumber}`], { cwd: tmp });
+    await exec("git", ["push", "origin", "main"], { cwd: tmp });
+    pr.state = "merged";
+    return tmp;
+  }
+
+  it("GitHub 에서 직접 머지된 PR: 다음 요청은 새 PR 로, 머지 뒤 옛 브랜치에 올라간 커밋도 옮긴다", async () => {
+    const app = deps.store.createApp({ slug: "pg", name: "Pogni", idea: "i", repo: "me/pg", created_by: "U1" });
+    deps.store.updateApp(app.id, { slack_channel_id: "C1", vercel_project_id: "prj" });
+    const ready = deps.store.getApp(app.id)!;
+    await requestChange(deps, ready, { threadTs: "T1", userId: "U1", request: "무료 제한 꺼줘" });
+    const first = deps.store.getOpenChangeByThread(app.id, "T1")!;
+    const tmp = await mergeOnGitHub(first.pr_number!);
+    // 예전 봇처럼 머지 뒤에도 같은 브랜치에 커밋이 올라간 상태
+    await exec("git", ["checkout", "-b", first.branch, `origin/${first.branch}`], { cwd: tmp });
+    await writeFile(join(tmp, "late.txt"), "자정 수정\n");
+    await exec("git", ["add", "-A"], { cwd: tmp });
+    await exec("git", ["commit", "-m", "late fix"], { cwd: tmp });
+    await exec("git", ["push", "origin", first.branch], { cwd: tmp });
+
+    await requestChange(deps, ready, { threadTs: "T1", userId: "U2", request: "제목 포그니로" });
+    expect(deps.store.getChange(first.id)!.status).toBe("merged");
+    expect(posts.some((p) => p.text.includes("GitHub 에서 직접 머지돼 있었어요"))).toBe(true);
+    expect(posts.some((p) => p.text.includes("main 에 없던 수정 1개를 새 PR 로 옮겼어요"))).toBe(true);
+    expect(gh.prs).toHaveLength(2);
+    const next = deps.store.getOpenChangeByThread(app.id, "T1")!;
+    expect(next.id).not.toBe(first.id);
+    expect(next.pr_number).toBe(gh.prs[1].number);
+    expect(next.branch).not.toBe(first.branch);
+    expect(agentCalls[1].prompt).toContain(`이전 PR #${first.pr_number} 은 이미 main 에 머지`);
+    // 새 브랜치 = main(squash 포함) + 옮긴 커밋 + 이번 수정
+    const files = (await exec("git", ["ls-tree", "--name-only", next.branch], { cwd: remote })).stdout;
+    expect(files).toContain("late.txt");
+    const ahead = (await exec("git", ["rev-list", "--count", `main..${next.branch}`], { cwd: remote })).stdout.trim();
+    expect(Number(ahead)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("이미 GitHub 에서 머지된 PR 의 [배포]: 실패 대신 배포 마무리 + main 에 없는 커밋 안내", async () => {
+    const app = deps.store.createApp({ slug: "pg2", name: "P2", idea: "i", repo: "me/pg2", created_by: "U1" });
+    deps.store.updateApp(app.id, { slack_channel_id: "C2", vercel_project_id: "prj" });
+    await requestChange(deps, deps.store.getApp(app.id)!, { threadTs: "T2", userId: "U1", request: "a" });
+    const change = deps.store.getOpenChangeByThread(app.id, "T2")!;
+    const tmp = await mergeOnGitHub(change.pr_number!);
+    await exec("git", ["checkout", "-b", change.branch, `origin/${change.branch}`], { cwd: tmp });
+    await writeFile(join(tmp, "late.txt"), "x\n");
+    await exec("git", ["add", "-A"], { cwd: tmp });
+    await exec("git", ["commit", "-m", "late"], { cwd: tmp });
+    await exec("git", ["push", "origin", change.branch], { cwd: tmp });
+    gh.mergePr = async () => {
+      throw Object.assign(new Error("Pull Request is not mergeable"), { status: 405 });
+    };
+    await approveChange(deps, change.id, "U2");
+    expect(deps.store.getChange(change.id)!.status).toBe("merged");
+    expect(posts.some((p) => p.text.includes("이미 머지돼 있었어요"))).toBe(true);
+    expect(posts.some((p) => p.text.includes("머지하지 못했어요"))).toBe(false);
+    expect(posts.at(-1)!.text).toContain("수정 1개는 main 에 없어서");
+  });
+
+  it("'배포해줘' 는 코드 수정 대신 [배포] 버튼을 다시 띄운다", async () => {
+    expect(isDeployRequest("배포해서 보고싶어")).toBe(true);
+    expect(isDeployRequest("머지해줘")).toBe(true);
+    expect(isDeployRequest("배포 전에 버튼 색 바꿔줘")).toBe(false);
+    expect(isDeployRequest("제목을 포그니로 바꾸고 촬영 요령에 예시 그림 넣어줘, 그리고 배포까지 해줘 부탁해요 꼭이요")).toBe(false);
+
+    const app = deps.store.createApp({ slug: "pg3", name: "P3", idea: "i", repo: "me/pg3", created_by: "U1" });
+    deps.store.updateApp(app.id, { slack_channel_id: "C3", vercel_project_id: "prj" });
+    const ready = deps.store.getApp(app.id)!;
+    expect(await offerDeploy(deps, ready, "T3")).toBe(false); // 열린 PR 없음
+    await requestChange(deps, ready, { threadTs: "T3", userId: "U1", request: "a" });
+    const calls = agentCalls.length;
+    expect(await offerDeploy(deps, ready, "T3")).toBe(true);
+    expect(agentCalls).toHaveLength(calls);
+    const last = posts.at(-1)!;
+    expect(last.threadTs).toBe("T3");
+    expect(JSON.stringify(last.blocks)).toContain("change_approve");
+    expect(gh.prs[0].state).toBe("open"); // 말만으로 머지하지 않음
+  });
+
+  it("에이전트가 찍은 화면은 작업이 끝나면 스레드에 올린다", async () => {
+    const { ShotCollector } = await import("../src/integrations/browser.js");
+    const shots = new ShotCollector();
+    const uploads: Array<{ channel: string; threadTs: string; names: string[]; comment?: string }> = [];
+    deps.shots = shots;
+    deps.notifier.upload = async (channel, threadTs, files, comment) => {
+      uploads.push({ channel, threadTs, names: files.map((f) => f.title), comment });
+    };
+    deps.agentTools = {
+      grant: async () => ({ servers: {}, id: "g9", revoke: () => undefined }),
+    };
+    const inner = deps.runAgent;
+    deps.runAgent = async (opts) => {
+      shots.add("g9", { label: "mobile localhost:3123", data: Buffer.from([1]), mimetype: "image/jpeg" });
+      return inner(opts);
+    };
+    const app = deps.store.createApp({ slug: "pg4", name: "P4", idea: "i", repo: "me/pg4", created_by: "U1" });
+    deps.store.updateApp(app.id, { slack_channel_id: "C4", vercel_project_id: "prj" });
+    await requestChange(deps, deps.store.getApp(app.id)!, { threadTs: "T4", userId: "U1", request: "머리말 줄바꿈 고쳐줘" });
+    expect(uploads).toEqual([{ channel: "C4", threadTs: "T4", names: ["mobile localhost:3123"], comment: expect.stringContaining("찍은 화면 1장") }]);
+    expect(shots.take("g9")).toEqual([]);
   });
 });

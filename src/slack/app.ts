@@ -1,6 +1,6 @@
 import bolt from "@slack/bolt";
 import type { WebClient } from "@slack/web-api";
-import { approveChange, rejectChange, requestChange } from "../flows/change.js";
+import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChange } from "../flows/change.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -9,6 +9,7 @@ import { askBeforeDraft, confirmIdea, declineIdea } from "../flows/intent.js";
 import { handleReviewerMention } from "../flows/review.js";
 import { githubTools, SlackReader, slackTools } from "../integrations/agenttools.js";
 import { AgentToolServer } from "../integrations/toolserver.js";
+import { browserTools, Screenshotter, ShotCollector } from "../integrations/browser.js";
 import { imageFiles, type SlackFileLike } from "../integrations/slackimages.js";
 import { cancelConsoleOp, handleConsoleRequest, parseConsoleRequest, runConsoleOp } from "../flows/tossops.js";
 import {
@@ -101,6 +102,14 @@ export function slackNotifier(client: WebClient): Notifier {
       }
       return Buffer.from(await res.arrayBuffer());
     },
+    async upload(channel, threadTs, files, comment) {
+      await client.files.uploadV2({
+        channel_id: channel,
+        thread_ts: threadTs,
+        initial_comment: comment,
+        file_uploads: files.map((f) => ({ file: f.data, filename: f.name, title: f.title })),
+      });
+    },
     async permalink(channel, ts) {
       const res = await client.chat.getPermalink({ channel, message_ts: ts });
       return res.permalink;
@@ -126,9 +135,16 @@ export function createSlackApp(
       : undefined;
   const reviewerNotifier = reviewerApp ? slackNotifier(reviewerApp.client) : undefined;
   // 코드 수정 에이전트용 읽기 전용 도구 (파피 봇 토큰으로 Slack, 봇 GitHub 토큰으로 이 레포 이슈)
+  // + 헤드리스 Chromium 스크린샷 (docs/plans/0011). 찍은 화면은 shots 에 모였다가 스레드에 올라간다
+  const shots = deps.shots ?? new ShotCollector();
   const agentTools =
-    deps.agentTools ?? new AgentToolServer([...slackTools(new SlackReader(app.client, notifier.download!.bind(notifier))), ...githubTools(deps.github.octokit)]);
-  const full: Deps = { ...deps, notifier, reviewerNotifier, agentTools };
+    deps.agentTools ??
+    new AgentToolServer([
+      ...slackTools(new SlackReader(app.client, notifier.download!.bind(notifier))),
+      ...githubTools(deps.github.octokit),
+      ...browserTools(new Screenshotter({ executablePath: deps.config.BROWSER_EXECUTABLE }), shots),
+    ]);
+  const full: Deps = { ...deps, notifier, reviewerNotifier, agentTools, shots };
   const allowed = new Set(deps.config.SLACK_ALLOWED_USERS);
   const isAllowed = (userId: string) => allowed.size === 0 || allowed.has(userId);
   // SLACK_OPEN_ACCESS=true: 워크스페이스 누구나 앱 만들기·요청·배포 가능. 레포 연결/삭제는 SLACK_ALLOWED_USERS(관리자)만.
@@ -300,6 +316,14 @@ export function createSlackApp(
     const target = deps.store.getAppByChannel(event.channel);
     if (target) {
       if (!text && !images.length) return;
+      // "배포해줘" 는 코드 수정이 아니라 [배포] 버튼을 다시 띄운다 (말만으로 머지하지 않음, docs/plans/0012)
+      if (event.thread_ts && !images.length && isDeployRequest(text)) {
+        const offered = await offerDeploy(full, target, threadTs).catch((err: unknown) => {
+          fail("deploy-offer")(err);
+          return true;
+        });
+        if (offered) return;
+      }
       const name = deps.queue.pending(target.slug) ? "hourglass_flowing_sand" : "eyes";
       await client.reactions.add({ channel: event.channel, timestamp: event.ts, name }).catch(() => undefined);
       void requestChange(full, target, {

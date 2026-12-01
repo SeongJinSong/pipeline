@@ -76,6 +76,10 @@ Node 22+, git 이 필요합니다. 맥북에서 띄워도 되고, 상시 운영�
 
 **스크린샷**: PRD 아이디어·PRD 스레드 답·코드 수정 요청에 이미지(png·jpg·gif·webp, HEIC 는 Slack 썸네일로)를 붙이면 파피가 같이 봐요. 메시지 하나에 5장까지, 글 없이 이미지만 올려도 돼요. 코드 수정 에이전트와 리비는 스레드 앞쪽에 올린 스크린샷도 `slack_read_image` 도구로 직접 열어요. 이미 있는 `files:read` 권한만 써요 ([0010](docs/plans/0010-slack-images.md)).
 
+**휴대폰 화면 확인**: 파피는 화면을 고치면 작업 서버의 헤드리스 Chromium 으로 휴대폰 폭(390px) 화면을 직접 찍어 보고, 찍은 화면을 스레드에 올려요. GitHub·Vercel 로그인이 없어도 결과를 볼 수 있어요. 리비도 그 스크린샷으로 리뷰해요. 파피 Slack 앱에 `files:write` 권한이 필요해요 ([0011](docs/plans/0011-browser-screenshots.md), 서버 준비는 deploy/README.md '브라우저').
+
+**GitHub 에서 직접 머지해도 괜찮아요**: 다음에 그 스레드에서 말하거나 [배포] 를 누르면 파피가 알아채서 백엔드 배포를 마저 하고, 새 요청은 main 에서 새 PR 로 이어 가요. 스레드에서 `@파피 배포해줘` 라고 하면 [배포] 버튼을 다시 띄워요 (말만으로 머지하지는 않아요, [0012](docs/plans/0012-merged-outside-followup.md)).
+
 **권한**: 기본은 `SLACK_ALLOWED_USERS` 에 있는 사람만 앱 생성·코드 수정·배포를 할 수 있어요. `SLACK_OPEN_ACCESS=true` 면 워크스페이스 누구나 요청·배포 버튼을 쓸 수 있고, 레포 연결(`/connectapp`)과 삭제(`/deleteapp`)만 `SLACK_ALLOWED_USERS` 가 해요.
 
 **기존 레포 연결**: 봇이 만들지 않은 서비스도 `/connectapp` 으로 채널에 붙일 수 있어요. Vercel 프로젝트가 연결된 레포면 프리뷰·운영 URL까지 따라가고, 아니면(Cloudflare 등) PR을 만들고 [배포] 시 기본 브랜치에 머지해 레포의 자동 배포에 맡겨요. 연결한 레포에 `/deleteapp` 을 하면 연결만 끊고 레포·배포는 그대로 둬요.

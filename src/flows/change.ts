@@ -1,11 +1,12 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { commitAll } from "../integrations/github.js";
+import { commitAll, type PrInfo } from "../integrations/github.js";
 import type { AppRecord, ChangeRecord } from "../store.js";
 import { exec } from "../util/exec.js";
 import { imageFiles, type SlackFileLike } from "../integrations/slackimages.js";
+import type { Shot } from "../integrations/browser.js";
 import { branchName } from "../util/names.js";
-import { changeBlocks } from "../slack/blocks.js";
+import { changeBlocks, deployOfferBlocks } from "../slack/blocks.js";
 import type { Deps } from "./context.js";
 import { describeError } from "../util/errors.js";
 import { uploadTossBundle } from "./toss.js";
@@ -42,6 +43,17 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
   const fromReview = args.source === "review";
 
   let change = store.getOpenChangeByThread(app.id, threadTs);
+  // PR 이 [배포] 버튼이 아니라 GitHub 에서 머지·닫혔으면: 기록을 맞추고(머지면 배포 마무리) 새 PR 로 이어 간다 (docs/plans/0012)
+  let followUp: { pr: number; branch: string; headSha: string; merged: boolean } | undefined;
+  if (change?.pr_number) {
+    const pr = await github.getPr(app.repo, change.pr_number).catch(() => undefined);
+    if (pr?.state === "closed") {
+      await settleOutsideClose(deps, app, change, pr);
+      if (fromReview) return;
+      followUp = { pr: change.pr_number, branch: change.branch, headSha: pr.headSha, merged: pr.merged };
+      change = undefined;
+    }
+  }
   const continuing = Boolean(change?.pr_number);
   if (fromReview && (!change || !continuing || change.status !== "preview")) {
     // 그사이 사람이 머지·닫기·새 요청을 했으면 리뷰 반영은 건너뛴다
@@ -92,6 +104,8 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       ? `🛠️ 리비 ${reviewRound}차 리뷰 지적 반영할게요. 동의하지 않는 건 이유를 남길게요…`
       : continuing
         ? "🛠️ 같은 PR에 이어서 수정할게요…"
+        : followUp
+          ? `🛠️ PR #${followUp.pr} 은 이미 ${followUp.merged ? "머지" : "닫힘"}돼서, main 에서 후속 PR 로 이어서 할게요…`
         : assessRisk(change.request).level === "red"
           ? "🛠️ 작업 시작할게요. 진행 상황은 이 스레드에 남길게요.\n🔴 DB·로그인·결제·비밀값·외부 발송·삭제에 닿는 변경으로 보여요. [배포] 전에 PR의 계획 문서(기대 결과 표)와 프리뷰를 꼭 확인해 주세요."
           : "🛠️ 작업 시작할게요. 진행 상황은 이 스레드에 남길게요.",
@@ -106,6 +120,17 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
     } else {
       await github.clone(app.repo, dir);
       await exec("git", ["checkout", "-b", change.branch], { cwd: dir });
+    }
+    // 이전 PR 이 머지된 뒤 같은 브랜치에 올라간(= main 에 없는) 커밋을 새 브랜치로 옮긴다
+    const carried = followUp?.merged ? await carryCommits(dir, followUp.branch, followUp.headSha) : undefined;
+    if (carried?.count) {
+      await notifier.post(
+        channel,
+        carried.failed
+          ? `⚠️ PR #${followUp!.pr} 머지 뒤에 올린 수정 ${carried.count}개를 새 브랜치로 옮기다 충돌이 났어요. 옮기지 않고 main 에서 시작해요. 필요한 수정은 다시 말해 주세요.`
+          : `↪️ PR #${followUp!.pr} 머지 뒤에 올렸지만 main 에 없던 수정 ${carried.count}개를 새 PR 로 옮겼어요.`,
+        { threadTs },
+      );
     }
 
     const plan = await preparePlanDoc(dir, { app, change, request, userId, slackLink: slackLink ?? undefined });
@@ -124,6 +149,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       claudeBin: config.CLAUDE_BIN,
       prompt:
         (fromReview ? buildReviewFixPrompt(app, change, request, reviewRound) : buildPrompt(app, change, request, continuing)) +
+        (followUp ? followUpPrompt(followUp, carried) : "") +
         (tools ? whereaboutsPrompt(channel, threadTs, change.issue_number) + imagesPrompt(args.images) : "") +
         planPrompt(plan),
       mcpServers: tools ? tools.servers : undefined,
@@ -137,6 +163,8 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
         }
       },
     }).finally(() => tools?.revoke());
+    // 에이전트가 찍은 휴대폰 화면: 결과를 알린 뒤 스레드에 올린다 (docs/plans/0011)
+    const shots = tools ? (deps.shots?.take(tools.id) ?? []) : [];
 
     const cost = (change.cost_usd ?? 0) + result.costUsd;
     store.updateChange(change.id, { cost_usd: cost, summary: result.summary });
@@ -170,6 +198,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
         return;
       }
       await notifier.update(channel, statusTs, `🤔 코드 변경 없이 끝났어요.\n\n${result.summary}`);
+      await postShots(deps, channel, threadTs, shots);
       return;
     }
 
@@ -225,6 +254,8 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       memo: `PR #${prNumber} ${firstLine(request).slice(0, 80)} (${sha.slice(0, 7)})`,
     });
     if (toss) await notifier.post(channel, toss, { threadTs });
+    // 리비가 리뷰할 때 이 스크린샷도 보게, 리뷰 예약 전에 올린다
+    await postShots(deps, channel, threadTs, shots);
 
     // 리뷰어가 같은 스레드에서 이 push 를 리뷰한다 (작업 줄 뒤에 세우고 기다리지 않는다)
     if (reviewEnabled(deps)) {
@@ -237,6 +268,65 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/** 에이전트가 찍은 화면을 스레드에 올린다. 실패해도 작업 결과는 그대로 둔다 */
+export async function postShots(deps: Deps, channel: string, threadTs: string, shots: Shot[]): Promise<void> {
+  if (!shots.length) return;
+  const comment = `📱 파피가 작업 서버 브라우저로 찍은 화면 ${shots.length}장 (${shots.map((s) => s.label).join(", ")})`;
+  if (!deps.notifier.upload) return;
+  try {
+    await deps.notifier.upload(
+      channel,
+      threadTs,
+      shots.map((s, i) => ({ name: `screen-${i + 1}.jpg`, data: s.data, title: s.label })),
+      comment,
+    );
+  } catch (err) {
+    const msg = describeError(err);
+    console.warn(`[change] 스크린샷 올리기 실패: ${msg.split("\n")[0]}`);
+    await deps.notifier
+      .post(
+        channel,
+        msg.includes("missing_scope")
+          ? "📱 화면을 찍었지만 Slack 에 올리지 못했어요. 파피 Slack 앱에 files:write 권한을 추가하고 다시 설치해 주세요 (deploy/README.md '브라우저')."
+          : `📱 화면을 찍었지만 Slack 에 올리지 못했어요: ${msg.split("\n")[0].slice(0, 200)}`,
+        { threadTs },
+      )
+      .catch(() => undefined);
+  }
+}
+
+/** "배포해줘", "머지해 줘", "배포해서 보고싶어" 같은 짧은 배포 요청인지 (코드 수정 요청과 섞인 긴 글은 아님) */
+export function isDeployRequest(text: string): boolean {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t || t.length > 40) return false;
+  if (/(하지\s*마|말고|취소|전에|before)/.test(t)) return false;
+  return /(배포|머지|merge|deploy|운영에\s*(올려|반영))/i.test(t);
+}
+
+/**
+ * 말로 배포를 요청하면 [배포] 버튼을 다시 띄운다. 머지는 버튼으로만 (Evan, 2026-12-01).
+ * 처리했으면 true. 이 스레드에 열린 PR 이 없으면 false (보통 요청으로 넘긴다).
+ */
+export function offerDeploy(deps: Deps, app: AppRecord, threadTs: string): Promise<boolean> {
+  return deps.queue.run(app.slug, async () => {
+    const change = deps.store.getOpenChangeByThread(app.id, threadTs);
+    if (!change?.pr_number || change.status === "running") return false;
+    const pr = await deps.github.getPr(app.repo, change.pr_number).catch(() => undefined);
+    if (pr?.state === "closed") {
+      await settleOutsideClose(deps, app, change, pr);
+      if (pr.merged) await noteLeftBehind(deps, app, change, pr);
+      return true;
+    }
+    if (change.status !== "preview") return false;
+    const prUrl = `https://github.com/${app.repo}/pull/${change.pr_number}`;
+    await deps.notifier.post(app.slack_channel_id, `PR #${change.pr_number} 배포 버튼이에요.`, {
+      threadTs,
+      blocks: deployOfferBlocks({ change, prUrl, previewUrl: change.preview_url }),
+    });
+    return true;
+  });
 }
 
 /** 승인 버튼: PR 머지 → Vercel 프로덕션 배포 확인 */
@@ -252,22 +342,33 @@ export function approveChange(deps: Deps, changeId: number, userId: string): Pro
       return;
     }
     let sha: string;
+    let outside: PrInfo | undefined;
     try {
       sha = await github.mergePr(app.repo, current.pr_number);
     } catch (err) {
-      // 충돌·필수 체크 실패 등: 머지하지 않고 프리뷰 상태 유지
-      console.error(err);
-      await notifier.post(
-        app.slack_channel_id,
-        `⚠️ 머지하지 못했어요. 운영에는 반영되지 않았어요.\n\`\`\`${describeError(err).slice(0, 800)}\`\`\`\n이 스레드에서 \`@봇 충돌 해결해줘\` 처럼 요청하면 이어서 고쳐요.`,
-        { threadTs: current.slack_thread_ts },
-      );
-      return;
+      // GitHub 에서 이미 머지됐으면 실패가 아니라 배포 마무리 (docs/plans/0012)
+      const pr = await github.getPr(app.repo, current.pr_number).catch(() => undefined);
+      if (!pr?.merged || !pr.mergeSha) {
+        // 충돌·필수 체크 실패 등: 머지하지 않고 프리뷰 상태 유지
+        console.error(err);
+        await notifier.post(
+          app.slack_channel_id,
+          `⚠️ 머지하지 못했어요. 운영에는 반영되지 않았어요.\n\`\`\`${describeError(err).slice(0, 800)}\`\`\`\n이 스레드에서 \`@봇 충돌 해결해줘\` 처럼 요청하면 이어서 고쳐요.`,
+          { threadTs: current.slack_thread_ts },
+        );
+        return;
+      }
+      sha = pr.mergeSha;
+      outside = pr;
     }
     store.updateChange(changeId, { status: "merged" });
-    const ts = await notifier.post(app.slack_channel_id, `🚀 <@${userId}> 승인 → 머지 완료. 프로덕션 배포 중…`, {
-      threadTs: current.slack_thread_ts,
-    });
+    const ts = await notifier.post(
+      app.slack_channel_id,
+      outside
+        ? `🚀 <@${userId}> PR #${current.pr_number} 은 GitHub 에서 이미 머지돼 있었어요. 배포를 마저 확인할게요…`
+        : `🚀 <@${userId}> 승인 → 머지 완료. 프로덕션 배포 중…`,
+      { threadTs: current.slack_thread_ts },
+    );
     if (!app.vercel_project_id) {
       await notifier.update(
         app.slack_channel_id,
@@ -287,7 +388,73 @@ export function approveChange(deps: Deps, changeId: number, userId: string): Pro
     }
     await releaseTossBundle(deps, app, current, sha);
     await releaseEc2Backend(deps, app, current);
+    if (outside) await noteLeftBehind(deps, app, current, outside);
   });
+}
+
+/**
+ * PR 이 봇 밖에서 머지·닫힌 것을 늦게 알았을 때: 기록을 맞추고, 머지됐으면 [배포] 버튼이 하던 배포(토스·백엔드)를 마저 한다.
+ * Vercel 프로덕션은 GitHub 연동으로 이미 배포된다.
+ */
+async function settleOutsideClose(deps: Deps, app: AppRecord, change: ChangeRecord, pr: PrInfo): Promise<void> {
+  const threadTs = change.slack_thread_ts;
+  if (!pr.merged) {
+    deps.store.updateChange(change.id, { status: "closed" });
+    await deps.notifier.post(app.slack_channel_id, `ℹ️ PR #${change.pr_number} 은 GitHub 에서 닫혀 있어요.`, { threadTs });
+    return;
+  }
+  deps.store.updateChange(change.id, { status: "merged" });
+  await deps.notifier.post(
+    app.slack_channel_id,
+    `ℹ️ PR #${change.pr_number} 은 [배포] 버튼이 아니라 GitHub 에서 직접 머지돼 있었어요. 머지 뒤 배포(백엔드 등)를 마저 할게요.`,
+    { threadTs },
+  );
+  if (pr.mergeSha) await releaseTossBundle(deps, app, change, pr.mergeSha);
+  await releaseEc2Backend(deps, app, change);
+}
+
+/** 머지 뒤 같은 브랜치에 올라간 커밋이 있으면 알린다 (그건 main 에 없다) */
+async function noteLeftBehind(deps: Deps, app: AppRecord, change: ChangeRecord, pr: PrInfo): Promise<void> {
+  const ahead = await deps.github.commitsAhead(app.repo, pr.headSha, change.branch);
+  if (!ahead) return;
+  await deps.notifier.post(
+    app.slack_channel_id,
+    `⚠️ PR #${change.pr_number} 이 머지된 뒤 같은 브랜치에 올린 수정 ${ahead}개는 main 에 없어서 배포되지 않았어요. 이 스레드에서 \`@파피 후속 PR 올려줘\` 라고 하면 새 PR 로 옮겨요.`,
+    { threadTs: change.slack_thread_ts },
+  );
+}
+
+/** oldBranch 에서 after 뒤에 쌓인 커밋을 지금 브랜치(main 에서 새로 딴 것)로 cherry-pick. 충돌이면 되돌린다 */
+export async function carryCommits(dir: string, oldBranch: string, after: string): Promise<{ count: number; failed: boolean }> {
+  try {
+    await exec("git", ["fetch", "--depth", "100", "origin", oldBranch], { cwd: dir });
+  } catch {
+    return { count: 0, failed: false }; // 브랜치가 지워졌으면 옮길 것도 없다
+  }
+  const list = await exec("git", ["rev-list", "--reverse", "--no-merges", `${after}..FETCH_HEAD`], { cwd: dir })
+    .then((r) => r.stdout.split("\n").filter(Boolean))
+    .catch(() => [] as string[]);
+  if (!list.length) return { count: 0, failed: false };
+  try {
+    await exec("git", ["cherry-pick", "-x", ...list], { cwd: dir });
+    return { count: list.length, failed: false };
+  } catch {
+    await exec("git", ["cherry-pick", "--abort"], { cwd: dir }).catch(() => undefined);
+    return { count: list.length, failed: true };
+  }
+}
+
+function followUpPrompt(f: { pr: number; merged: boolean }, carried?: { count: number; failed: boolean }): string {
+  const lines = [
+    "",
+    "",
+    "[후속 작업]",
+    `이 Slack 스레드의 이전 PR #${f.pr} 은 이미 ${f.merged ? "main 에 머지" : "닫힘"}됐다. 이번 작업은 main 에서 새로 딴 브랜치의 후속 PR 이다. 이전 대화는 slack_read_thread 로 읽어라.`,
+  ];
+  if (carried?.count && !carried.failed) {
+    lines.push(`PR #${f.pr} 머지 뒤 같은 스레드에서 고쳤지만 main 에 없던 커밋 ${carried.count}개를 이 브랜치에 이미 옮겨 두었다 (git log 로 확인). 이번 PR 에 함께 들어간다.`);
+  }
+  return lines.join("\n");
 }
 
 /** 백엔드를 기존 EC2 에 올리는 앱이면 머지된 기본 브랜치의 backend/ 를 배포한다 (docs/plans/0008) */

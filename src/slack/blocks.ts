@@ -124,6 +124,20 @@ export function changeBlocks(args: {
   ];
 }
 
+/** "배포해줘" 처럼 말로 요청했을 때 다시 띄우는 [배포] 버튼 (말만으로는 머지하지 않는다, docs/plans/0012) */
+export function deployOfferBlocks(args: { change: ChangeRecord; prUrl: string; previewUrl: string | null }): unknown[] {
+  const blocks = changeBlocks({
+    change: args.change,
+    summary: `<${args.prUrl}|PR #${args.change.pr_number}> 을 배포할까요? 아래 [배포] 를 누르면 main 에 머지되고 운영에 올라가요.`,
+    prUrl: args.prUrl,
+    previewUrl: args.previewUrl,
+    previewState: args.previewUrl ? "READY" : "NONE",
+    costUsd: args.change.cost_usd ?? 0,
+  });
+  // 비용·이어서 수정 안내 줄은 빼고 버튼만
+  return [blocks[0], blocks[2]];
+}
+
 export function deleteConfirmBlocks(app: AppRecord): unknown[] {
   if (app.connected) {
     return [

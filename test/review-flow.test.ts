@@ -62,6 +62,13 @@ function fakeGitHub(remote: string) {
       return "merged-sha";
     },
     async closePr() {},
+    async getPr(_repo: string, n: number) {
+      const p = prs.find((x) => x.number === n)!;
+      return { state: p.state === "open" ? "open" : "closed", merged: p.state === "merged", mergeSha: "merged-sha", headSha: "h" };
+    },
+    async commitsAhead() {
+      return 0;
+    },
     async headSha(dir: string) {
       return (await exec("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
     },
@@ -293,6 +300,7 @@ describe("리뷰어 ↔ 파피 왕복", () => {
         granted.push(scope);
         return {
           servers: { pipeline: { type: "http", url: "http://127.0.0.1:7/mcp", headers: { Authorization: "Bearer sec" } } },
+          id: "g1",
           revoke: () => void revoked++,
         };
       },

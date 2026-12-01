@@ -34,6 +34,7 @@ oauth_config:
       - chat:write
       - commands
       - files:read
+      - files:write # 파피가 찍은 휴대폰 화면을 스레드에 올림 (docs/plans/0011)
       - im:write
       - reactions:write
       - users:read
