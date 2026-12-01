@@ -131,6 +131,12 @@ const schema = z.object({
   /** /newapp 진행 상황을 남길 채널 ID (없으면 요청자 DM) */
   SLACK_LAUNCH_CHANNEL: z.string().optional(),
 
+  /**
+   * 스크린샷용 헤드리스 Chromium 실행 파일 (docs/plans/0011). 비우면 playwright-core 가 받아 둔 것
+   * (~/.cache/ms-playwright, deploy/update.sh 가 설치)을 쓴다.
+   */
+  BROWSER_EXECUTABLE: z.string().optional().or(z.literal("").transform(() => undefined)),
+
   // 로컬 경로
   // 절대경로로 바꿔 둔다: 상대경로면 하위 프로세스(예: codex --cd)가 자기 cwd 기준으로 다시 풀어 엉뚱한 곳을 찾는다
   DATA_DIR: z.string().default("./data").transform((p) => resolve(p)),

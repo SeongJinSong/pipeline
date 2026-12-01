@@ -272,6 +272,7 @@ describe("요구사항 → PR → 승인 흐름", () => {
         granted.push(scope);
         return {
           servers: { pipeline: { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer s" } } },
+          id: "g1",
           revoke: () => void revoked++,
         };
       },

@@ -4,6 +4,7 @@ import { commitAll } from "../integrations/github.js";
 import type { AppRecord, ChangeRecord } from "../store.js";
 import { exec } from "../util/exec.js";
 import { imageFiles, type SlackFileLike } from "../integrations/slackimages.js";
+import type { Shot } from "../integrations/browser.js";
 import { branchName } from "../util/names.js";
 import { changeBlocks } from "../slack/blocks.js";
 import type { Deps } from "./context.js";
@@ -137,6 +138,8 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
         }
       },
     }).finally(() => tools?.revoke());
+    // 에이전트가 찍은 휴대폰 화면: 결과를 알린 뒤 스레드에 올린다 (docs/plans/0011)
+    const shots = tools ? (deps.shots?.take(tools.id) ?? []) : [];
 
     const cost = (change.cost_usd ?? 0) + result.costUsd;
     store.updateChange(change.id, { cost_usd: cost, summary: result.summary });
@@ -170,6 +173,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
         return;
       }
       await notifier.update(channel, statusTs, `🤔 코드 변경 없이 끝났어요.\n\n${result.summary}`);
+      await postShots(deps, channel, threadTs, shots);
       return;
     }
 
@@ -225,6 +229,8 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       memo: `PR #${prNumber} ${firstLine(request).slice(0, 80)} (${sha.slice(0, 7)})`,
     });
     if (toss) await notifier.post(channel, toss, { threadTs });
+    // 리비가 리뷰할 때 이 스크린샷도 보게, 리뷰 예약 전에 올린다
+    await postShots(deps, channel, threadTs, shots);
 
     // 리뷰어가 같은 스레드에서 이 push 를 리뷰한다 (작업 줄 뒤에 세우고 기다리지 않는다)
     if (reviewEnabled(deps)) {
@@ -236,6 +242,33 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
     await notifier.update(channel, statusTs, `❌ 작업 중 오류가 났어요.\n\`\`\`${describeError(err).slice(0, 1500)}\`\`\``);
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** 에이전트가 찍은 화면을 스레드에 올린다. 실패해도 작업 결과는 그대로 둔다 */
+export async function postShots(deps: Deps, channel: string, threadTs: string, shots: Shot[]): Promise<void> {
+  if (!shots.length) return;
+  const comment = `📱 파피가 작업 서버 브라우저로 찍은 화면 ${shots.length}장 (${shots.map((s) => s.label).join(", ")})`;
+  if (!deps.notifier.upload) return;
+  try {
+    await deps.notifier.upload(
+      channel,
+      threadTs,
+      shots.map((s, i) => ({ name: `screen-${i + 1}.jpg`, data: s.data, title: s.label })),
+      comment,
+    );
+  } catch (err) {
+    const msg = describeError(err);
+    console.warn(`[change] 스크린샷 올리기 실패: ${msg.split("\n")[0]}`);
+    await deps.notifier
+      .post(
+        channel,
+        msg.includes("missing_scope")
+          ? "📱 화면을 찍었지만 Slack 에 올리지 못했어요. 파피 Slack 앱에 files:write 권한을 추가하고 다시 설치해 주세요 (deploy/README.md '브라우저')."
+          : `📱 화면을 찍었지만 Slack 에 올리지 못했어요: ${msg.split("\n")[0].slice(0, 200)}`,
+        { threadTs },
+      )
+      .catch(() => undefined);
   }
 }
 

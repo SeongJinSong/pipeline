@@ -76,6 +76,7 @@ fi
 
 say "5/6 의존성 설치"
 sudo -u "$PIPELINE_USER" bash -lc "cd '$APP_DIR' && npm ci"
+bash "$APP_DIR/deploy/browser-setup.sh" || echo "⚠️ 브라우저 준비 실패 (스크린샷 도구만 안 됨). 나중에 deploy/browser-setup.sh 를 다시 돌려 주세요."
 
 say "6/6 systemd 서비스 등록 (메모리 상한으로 같은 서버의 다른 프로그램 보호)"
 sed -e "s#__USER__#${PIPELINE_USER}#g" -e "s#__APP_DIR__#${APP_DIR}#g" \

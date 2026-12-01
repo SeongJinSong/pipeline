@@ -293,6 +293,7 @@ describe("리뷰어 ↔ 파피 왕복", () => {
         granted.push(scope);
         return {
           servers: { pipeline: { type: "http", url: "http://127.0.0.1:7/mcp", headers: { Authorization: "Bearer sec" } } },
+          id: "g1",
           revoke: () => void revoked++,
         };
       },
