@@ -278,6 +278,8 @@ function describeTool(name: string, input: Record<string, unknown>): string {
       return `💬 Slack 채널 ${s(input.channel) || "(이 채널)"} 읽기`;
     case "mcp__pipeline__slack_read_image":
       return `🖼️ Slack 이미지 보기`;
+    case "mcp__pipeline__browser_screenshot":
+      return `📱 화면 찍기 ${s(input.url)}`;
     case "mcp__pipeline__slack_list_channels":
       return `💬 Slack 채널 목록 보기`;
     case "mcp__pipeline__github_read_issue":

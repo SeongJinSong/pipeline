@@ -20,6 +20,7 @@ Slack (mujuhoney)
   ├─ src/flows/launch.ts     아이디어 → 스펙 → 레포 → 채널 → Vercel → AWS 설정 → 첫 MVP
   ├─ src/flows/change.ts     요구사항 → 브랜치 → 에이전트 → PR → 프리뷰 → 승인/머지
   ├─ src/integrations/toolserver.ts + agenttools.ts  에이전트용 읽기 전용 도구 서버 (Slack 글·이미지, 이 레포 이슈, 127.0.0.1 MCP, 작업마다 비밀값)
+  ├─ src/integrations/browser.ts                     헤드리스 Chromium 스크린샷 도구 (휴대폰 폭, 찍은 화면은 스레드에 올림, 0011)
   ├─ src/integrations/slackimages.ts  Slack 첨부 이미지 받기 (형식은 바이트로 확인, 큰 것·HEIC 는 썸네일). PRD 는 봇이 받아 넘기고, 에이전트·리비는 slack_read_image 로 연다
   ├─ src/integrations/
   │    claude.ts             아이디어 → AppSpec (로컬 `claude -p --json-schema`, 또는 Messages API)

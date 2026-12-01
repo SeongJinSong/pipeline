@@ -1,6 +1,6 @@
 import bolt from "@slack/bolt";
 import type { WebClient } from "@slack/web-api";
-import { approveChange, rejectChange, requestChange } from "../flows/change.js";
+import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChange } from "../flows/change.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -316,6 +316,14 @@ export function createSlackApp(
     const target = deps.store.getAppByChannel(event.channel);
     if (target) {
       if (!text && !images.length) return;
+      // "배포해줘" 는 코드 수정이 아니라 [배포] 버튼을 다시 띄운다 (말만으로 머지하지 않음, docs/plans/0012)
+      if (event.thread_ts && !images.length && isDeployRequest(text)) {
+        const offered = await offerDeploy(full, target, threadTs).catch((err: unknown) => {
+          fail("deploy-offer")(err);
+          return true;
+        });
+        if (offered) return;
+      }
       const name = deps.queue.pending(target.slug) ? "hourglass_flowing_sand" : "eyes";
       await client.reactions.add({ channel: event.channel, timestamp: event.ts, name }).catch(() => undefined);
       void requestChange(full, target, {
