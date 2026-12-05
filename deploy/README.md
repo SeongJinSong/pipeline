@@ -50,6 +50,7 @@ sudo bash /home/pipeline/pipeline/deploy/update.sh
   Amazon Linux 2023 에는 Playwright 의 `install-deps` 가 없어서 필요한 시스템 라이브러리(atk, pango, mesa-libgbm 등)를 스크립트에 직접 적어 뒀어요.
   빠지면 `error while loading shared libraries` 로 브라우저가 바로 죽어요 (2026-12-01 실제로 겪음).
 - 브라우저 본체는 봇의 `playwright-core` 버전에 맞는 chrome-headless-shell 을 `~pipeline/.cache/ms-playwright` 에 받아요. 다른 실행 파일을 쓰려면 `.env` 에 `BROWSER_EXECUTABLE=`.
+- 한글·이모지 글꼴도 같이 깔아요 (`google-noto-sans-cjk-*`, 없으면 Noto Sans CJK KR 을 직접 받음). 글꼴이 없으면 스크린샷의 한글이 전부 빈칸으로 찍혀요 (2026-12-05 실제로 겪음). 확인: `fc-list :lang=ko`
 - 스레드에 이미지를 올리려면 파피 Slack 앱에 **`files:write`** 권한이 있어야 해요 (api.slack.com/apps → 파피 → OAuth & Permissions → Bot Token Scopes 에 추가 → Reinstall to Workspace). 없으면 스레드에 "files:write 권한을 추가해 주세요" 라고 남아요.
 - 동시에 하나만 띄우고 찍으면 바로 닫아요 (헤드리스 셸 약 150MB).
 
