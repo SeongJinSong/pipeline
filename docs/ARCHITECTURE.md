@@ -29,6 +29,7 @@ Slack (mujuhoney)
   │                            - sdk: Claude Agent SDK + API 키 (상시 서버용)
   │    github.ts             레포 생성, clone/push, PR, 머지, Actions 변수·시크릿
   │    vercel.ts             프로젝트 생성(GitHub 연동), 환경변수, 배포 상태 대기
+  ├─ src/flows/design.ts     (선택) 디피 페르소나: 스토리 → 상세페이지 초안 이미지·문구 (src/design/detailpage.ts, docs/DESIGNER.md)
   ├─ src/flows/review.ts     (선택) 리뷰어 페르소나: push 마다 Codex 리뷰 → 파피 반영 왕복 (docs/REVIEWER.md)
   ├─ src/integrations/codex.ts  `codex exec --sandbox read-only` + JSON 스키마 판정
   ├─ src/store.ts            SQLite: apps, changes (스레드 ↔ 브랜치 ↔ PR), reviews (라운드별 리뷰·반영)
