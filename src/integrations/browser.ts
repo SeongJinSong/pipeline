@@ -27,6 +27,8 @@ const MOBILE_UA =
 const NAV_TIMEOUT_MS = 30_000;
 /** 전체 페이지 캡처가 너무 길면 Slack·모델이 읽기 어렵다 */
 const MAX_FULL_PAGE_HEIGHT = 6000;
+/** HTML 그리기 최대 높이 (상세페이지는 길다. 860×20000 JPEG ≈ 메모리 70MB) */
+const MAX_RENDER_HEIGHT = 20_000;
 /** 한 작업에서 Slack 에 올릴 만큼만 모은다 */
 export const MAX_SHOTS_PER_GRANT = 6;
 
@@ -98,6 +100,7 @@ interface RouteLike {
   continue(): Promise<void>;
 }
 interface PageLike {
+  setContent?(html: string, opts: Record<string, unknown>): Promise<void>;
   goto(url: string, opts: Record<string, unknown>): Promise<{ status(): number } | null>;
   waitForTimeout(ms: number): Promise<void>;
   evaluate<T>(fn: () => T): Promise<T>;
@@ -125,13 +128,20 @@ export class Screenshotter {
     return run;
   }
 
-  private async captureNow(o: ScreenshotOptions) {
-    const url = checkUrl(o.url);
-    const device = DEVICES[o.device ?? "mobile"];
+  /**
+   * 봇이 만든 HTML(디피 상세페이지 초안 등)을 그림으로. 네트워크는 전부 막는다 (이미지는 data: 로 넣는다).
+   * 한 번에 하나씩, 다 그리면 브라우저를 닫는다.
+   */
+  renderHtml(html: string, o: { width: number; maxHeight?: number }): Promise<{ data: Buffer; height: number }> {
+    const run = this.chain.then(() => this.renderNow(html, o));
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async open(): Promise<BrowserLike> {
     const launch = await this.launcher();
-    let browser: BrowserLike;
     try {
-      browser = await launch({
+      return await launch({
         executablePath: this.opts.executablePath,
         headless: true,
         // 서버에는 dbus·GPU 가 없다. /dev/shm 이 작아도 죽지 않게
@@ -142,6 +152,42 @@ export class Screenshotter {
         `브라우저를 띄우지 못했어요: ${String(err).split("\n")[0]}\n서버에 헤드리스 Chromium 이 설치돼 있어야 해요 (deploy/README.md '브라우저').`,
       );
     }
+  }
+
+  private async renderNow(html: string, o: { width: number; maxHeight?: number }) {
+    const browser = await this.open();
+    try {
+      const ctx = await browser.newContext({
+        viewport: { width: o.width, height: 1000 },
+        deviceScaleFactor: 1,
+        isMobile: false,
+        hasTouch: false,
+        locale: "ko-KR",
+        javaScriptEnabled: false,
+      });
+      // 봇이 만든 HTML 이라도 밖으로는 아무 요청도 못 하게 (data: 이미지만)
+      await ctx.route("**/*", (route) => (route.request().url().startsWith("data:") ? route.continue() : route.abort()));
+      const page = await ctx.newPage();
+      if (!page.setContent) throw new Error("이 브라우저는 HTML 그리기를 지원하지 않아요.");
+      await page.setContent(html, { waitUntil: "load", timeout: NAV_TIMEOUT_MS });
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      const max = o.maxHeight ?? MAX_RENDER_HEIGHT;
+      const data = await page.screenshot({
+        type: "jpeg",
+        quality: 88,
+        fullPage: true,
+        ...(height > max ? { clip: { x: 0, y: 0, width: o.width, height: max } } : {}),
+      });
+      return { data, height };
+    } finally {
+      await browser.close().catch(() => undefined);
+    }
+  }
+
+  private async captureNow(o: ScreenshotOptions) {
+    const url = checkUrl(o.url);
+    const device = DEVICES[o.device ?? "mobile"];
+    const browser = await this.open();
     try {
       const ctx = await browser.newContext({
         ...device,

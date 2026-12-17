@@ -1,0 +1,30 @@
+# 디피 Slack 앱 (세 번째 앱, 상세페이지·벌꿀툰). api.slack.com/apps → Create New App → From a manifest → 이 파일 붙여넣기
+# 파피와 같은 서버 프로세스에서 돈다. 설정 순서: docs/DESIGNER.md (mujuhoney 에는 2026-12-16 A0CSKLA9VCP 로 만들어 둠)
+display_information:
+  name: 디피
+  description: 스토리를 주면 상세페이지와 벌꿀툰 초안을 만들어요
+  background_color: "#3b2a1a"
+features:
+  bot_user:
+    display_name: dipi # 매니페스트는 한글 표시 이름을 못 받는다. 만든 뒤 App Home 에서 '디피'로 (mujuhoney 는 바꿔 둠)
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read # '@디피' 로 부르기
+      - channels:history # 디피 스레드 답글, '디피야 …' 로 부르기 (message.channels)
+      - channels:join # 공개 채널에 처음 글을 쓸 때 스스로 들어감
+      - chat:write
+      - files:read # 스토리에 붙인 제품 사진 받기
+      - files:write # 초안 이미지·문구 파일 올리기
+      - reactions:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.channels
+  interactivity:
+    is_enabled: false
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

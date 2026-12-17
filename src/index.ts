@@ -1,4 +1,4 @@
-import { loadConfig, reviewerEnabled } from "./config.js";
+import { designerEnabled, loadConfig, reviewerEnabled } from "./config.js";
 import { runCodexReview } from "./integrations/codex.js";
 import { runCodingAgent } from "./integrations/agent.js";
 import { ClaudeClient } from "./integrations/claude.js";
@@ -38,10 +38,13 @@ const app = createSlackApp(
     reviewer: reviewerEnabled(config)
       ? { botToken: config.REVIEWER_SLACK_BOT_TOKEN!, appToken: config.REVIEWER_SLACK_APP_TOKEN! }
       : undefined,
+    designer: designerEnabled(config)
+      ? { botToken: config.DESIGNER_SLACK_BOT_TOKEN!, appToken: config.DESIGNER_SLACK_APP_TOKEN! }
+      : undefined,
   },
 );
 
 await app.start();
 console.log(
-  `⚡ 파피(pipeline 봇)가 Slack(Socket Mode)에 연결됐어요.${reviewerEnabled(config) ? " 리비(리뷰어, Codex)도 켜졌어요." : ""}`,
+  `⚡ 파피(pipeline 봇)가 Slack(Socket Mode)에 연결됐어요.${reviewerEnabled(config) ? " 리비(리뷰어, Codex)도 켜졌어요." : ""}${designerEnabled(config) ? " 디피(상세페이지)도 켜졌어요." : ""}`,
 );

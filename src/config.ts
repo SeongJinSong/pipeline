@@ -128,6 +128,17 @@ const schema = z.object({
     .default("리비,리뷰어")
     .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean)),
 
+  // 디피 (선택: 세 번째 Slack 앱). 스토리 → 상세페이지 초안. 토큰 두 개가 다 있으면 켜진다. docs/DESIGNER.md
+  /** 디피 Slack 앱의 Bot User OAuth Token */
+  DESIGNER_SLACK_BOT_TOKEN: z.string().startsWith("xoxb-").optional().or(z.literal("").transform(() => undefined)),
+  /** 디피 Slack 앱의 App-Level Token (connections:write) */
+  DESIGNER_SLACK_APP_TOKEN: z.string().startsWith("xapp-").optional().or(z.literal("").transform(() => undefined)),
+  /** 디피를 부르는 한글 이름 (쉼표 구분). `디피야 …` 로 시작하면 멘션처럼 받는다 */
+  DESIGNER_CALL_NAMES: z
+    .string()
+    .default("디피")
+    .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean)),
+
   /** /newapp 진행 상황을 남길 채널 ID (없으면 요청자 DM) */
   SLACK_LAUNCH_CHANNEL: z.string().optional(),
 
@@ -158,6 +169,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 export const reviewerEnabled = (c: Config) => Boolean(c.REVIEWER_SLACK_BOT_TOKEN && c.REVIEWER_SLACK_APP_TOKEN);
+
+export const designerEnabled = (c: Config) => Boolean(c.DESIGNER_SLACK_BOT_TOKEN && c.DESIGNER_SLACK_APP_TOKEN);
 
 export const awsEnabled = (c: Config) => Boolean(c.AWS_DEPLOY_ROLE_ARN && c.AWS_TF_STATE_BUCKET);
 
