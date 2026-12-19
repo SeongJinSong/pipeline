@@ -11,6 +11,7 @@
 
 # 앱별 접속 로그. 사용법: import access_log <앱이름>
 # 쿼리 문자열, 요청·응답 헤더, TLS 정보는 지우고 남긴다 (요청 본문은 Caddy가 원래 남기지 않음).
+# 경로에 비밀 값이 들어가는 초대 링크(/i/<토큰>, 오후사이)는 /i/ 까지만 남긴다.
 (access_log) {
 	log {
 		output file /var/log/caddy/access-{args[0]}.log {
@@ -24,7 +25,8 @@
 		format filter {
 			wrap json
 			fields {
-				request>uri regexp \?.*$ ""
+				# 한 필드에 regexp 는 하나만 둘 수 있어 한 줄로 쓴다. 쿼리 쪽은 ${1} 이 비어 "" 가 된다
+				request>uri regexp (/i/)[A-Za-z0-9_-]{20,}|\?.*$ ${1}
 				request>headers delete
 				request>tls delete
 				resp_headers delete
