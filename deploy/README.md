@@ -123,10 +123,15 @@ aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시�
 | 앱 재시작 | `sudo systemctl restart app-<앱>` |
 | 터널 로그 | `sudo journalctl -u cloudflared -n 50` |
 
+## 접속 로그 보안 알림 (log-watch)
+
+Caddy 접속 로그를 읽어 Slack 으로 알려요. 설치·규칙·끄는 법은 [log-watch/README.md](log-watch/README.md), 결정은 docs/plans/0014.
+
 ## 앱 백엔드 지우기 (사람이, 데이터가 지워져요)
 
 ```bash
 sudo systemctl disable --now app-<앱> && sudo rm /etc/systemd/system/app-<앱>.service && sudo systemctl daemon-reload
+sudo rm -f /etc/cloudflared/proxy-port.d/<앱>   # Caddy 를 거치던 앱만 있음
 sudo rm /etc/cloudflared/apps.d/<앱>   # 그다음 아무 앱이나 한 번 배포하면 config.yml 이 다시 만들어져요
 sudo mv /srv/apps/<앱> /srv/apps/_deleted-<앱>-$(date +%Y%m%d)
 # DB 는 백업 후 관리자로: DROP DATABASE app_<앱>; DROP ROLE app_<앱>;
