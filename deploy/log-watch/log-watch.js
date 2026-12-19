@@ -30,6 +30,8 @@ const CFG = {
   dailyHourKst: num(process.env.DAILY_HOUR_KST, 9),
   topN: num(process.env.TOP_N, 10),
   dryRun: process.env.DRY_RUN === '1',
+  server: (process.env.SERVER_NAME || require('os').hostname()).replace(/[^A-Za-z0-9._-]/g, '').slice(0, 40),
+  hostWatch: process.env.HOST_WATCH !== '0',
 };
 
 // ---------- 유틸 ----------
@@ -68,6 +70,7 @@ function safeIp(ip) {
 
 // ---------- 상태 (일일 집계, 재시작해도 유지) ----------
 let startupScanDone = false;
+let host = null;
 let state = { since: Date.now(), lastDailySent: null, counts: {} };
 // counts[app] = { '404': { paths: {p: n}, ips: {ip: n}, total }, '400': {...} }
 
@@ -235,10 +238,10 @@ function topEntries(obj, n) {
   return Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, n);
 }
 
-function buildDailySummary(counts, label) {
+function buildDailySummary(counts, label, extra = '') {
   const apps = Object.keys(counts).sort();
-  if (!apps.length) return `:bar_chart: *일일 요약 (${label})* 400/404 요청이 없었어요.`;
-  const lines = [`:bar_chart: *일일 요약 (${label})*`];
+  if (!apps.length && !extra) return `:bar_chart: *[${CFG.server}] 일일 요약 (${label})* 400/404 요청과 SSH 로그인 실패가 없었어요.`;
+  const lines = [`:bar_chart: *[${CFG.server}] 일일 요약 (${label})*`];
   for (const app of apps) {
     for (const code of ['404', '400']) {
       const c = counts[app][code];
@@ -248,6 +251,7 @@ function buildDailySummary(counts, label) {
       lines.push('IP: ' + topEntries(c.ips, CFG.topN).map(([ip, n]) => `${ip} ${n}`).join(', '));
     }
   }
+  if (extra) lines.push(extra);
   return lines.join('\n');
 }
 
@@ -257,7 +261,7 @@ function maybeSendDaily() {
   const today = kstDateKey(now);
   if (now.getUTCHours() >= CFG.dailyHourKst && state.lastDailySent !== today) {
     const since = state.since ? new Date(state.since + 9 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ') : '?';
-    slack(buildDailySummary(state.counts, `${since} ~ ${today.slice(5)} ${CFG.dailyHourKst}:00 KST`));
+    slack(buildDailySummary(state.counts, `${since} ~ ${today.slice(5)} ${CFG.dailyHourKst}:00 KST`, host ? host.takeDaily(CFG.topN) : ''));
     state.counts = {};
     state.since = Date.now();
     state.lastDailySent = today;
@@ -273,7 +277,10 @@ const files = new Map(); // fullpath -> { app, ino, pos, buf }
 
 function scanDir() {
   let names;
-  try { names = fs.readdirSync(CFG.logDir); } catch (e) { log('readdir failed', e.message); return; }
+  try { names = fs.readdirSync(CFG.logDir); } catch (e) {
+    if (!scanDir.warned) { log('접속 로그 폴더를 못 읽어서 접속 로그 감시는 쉬어요:', e.message); scanDir.warned = true; }
+    return;
+  }
   for (const name of names) {
     const m = name.match(CFG.filePattern);
     if (!m) continue;
@@ -329,6 +336,7 @@ function main() {
   }
   if (!CFG.webhook && !CFG.dryRun) log('SLACK_WEBHOOK_URL 이 없어서 알림을 로그로만 남겨요.');
   loadState();
+  if (CFG.hostWatch) host = require('./host-watch').start({ slack, server: CFG.server });
   scanDir();
   startupScanDone = true;
   setInterval(tick, CFG.pollMs);
@@ -338,7 +346,7 @@ function main() {
   const stop = () => { saveState(); process.exit(0); };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
-  log('log-watch started', { logDir: CFG.logDir, dryRun: CFG.dryRun || !CFG.webhook });
+  log('log-watch started', { server: CFG.server, logDir: CFG.logDir, dryRun: CFG.dryRun || !CFG.webhook });
 }
 
 if (require.main === module) main();

@@ -1,0 +1,16 @@
+[Unit]
+Description=host-check (서비스·디스크·메모리 -> Slack 알림)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+EnvironmentFile=/etc/host-check.env
+ExecStart=/usr/bin/python3 -B /usr/local/lib/host-check/host_check.py
+StateDirectory=host-check
+TimeoutStartSec=30
+MemoryMax=48M
+Nice=10
+ProtectHome=true
+PrivateDevices=true
