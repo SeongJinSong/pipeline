@@ -1,0 +1,10 @@
+[Unit]
+Description=common-data 하루 한 번 (06:10 KST)
+
+[Timer]
+OnCalendar=*-*-* 21:10:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

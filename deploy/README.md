@@ -152,3 +152,7 @@ ssh pipeline-bot
 sudo -u pipeline bash -c 'read -rsp "앱인토스 API 키: " k; echo; f=/home/pipeline/pipeline/.env; grep -v "^APPS_IN_TOSS_API_KEY=" "$f" > "$f.tmp"; echo "APPS_IN_TOSS_API_KEY=$k" >> "$f.tmp"; chmod 600 "$f.tmp"; mv "$f.tmp" "$f"'
 sudo systemctl restart pipeline
 ```
+
+## 공용 데이터 (common-data)
+
+여러 앱이 같이 쓰는 데이터(지금은 공휴일)를 `app_common` DB 에 하루 한 번 채워요. 앱은 읽기 전용 계정으로 읽어요. 설치·구조는 [common-data/README.md](common-data/README.md).

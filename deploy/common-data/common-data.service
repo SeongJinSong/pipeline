@@ -1,0 +1,24 @@
+[Unit]
+Description=common-data (공용 데이터: 공휴일 → app_common)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=commondata
+Group=commondata
+WorkingDirectory=/srv/common-data
+EnvironmentFile=/srv/common-data/.env
+ExecStart=/usr/bin/node /srv/common-data/sync.mjs
+# 올해분 실패면 1시간 뒤 다시 (하루 최대 6번)
+Restart=on-failure
+RestartSec=1h
+StartLimitIntervalSec=1d
+StartLimitBurst=6
+MemoryMax=96M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadOnlyPaths=/srv/common-data
