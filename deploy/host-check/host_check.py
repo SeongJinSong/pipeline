@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""서버 상태 점검: 서비스 멈춤·재시작, 디스크, 메모리를 Slack 으로 알린다.
+"""서버 상태 점검: 서비스 멈춤·재시작, 디스크, 메모리, 스왑을 Slack 으로 알린다.
 
 systemd 타이머가 1분마다 한 번 실행한다(상주 메모리 없음). 표준 라이브러리만 쓴다.
 다른 사용자의 user 유닛은 systemctl 로 볼 수 없어서 누구나 읽을 수 있는 cgroup 파일로 본다.
@@ -67,10 +67,13 @@ def disk_used_pct(path="/"):
     return 100 - s.f_bavail / s.f_blocks * 100
 
 
-def mem_avail_pct():
-    with open("/proc/meminfo") as f:
+def mem_pcts(path="/proc/meminfo"):
+    """(남은 메모리 %, 스왑 사용률 %). 스왑이 없는 서버는 스왑이 None."""
+    with open(path) as f:
         m = {k: int(v.split()[0]) for k, v in (line.split(":", 1) for line in f)}
-    return m["MemAvailable"] / m["MemTotal"] * 100
+    total = m.get("SwapTotal", 0)
+    swap = 100 - m["SwapFree"] / total * 100 if total else None
+    return m["MemAvailable"] / m["MemTotal"] * 100, swap
 
 
 def send(webhook, text):
@@ -95,16 +98,19 @@ def main():
         prev = {}
     starts = {u: started_at(unit_dir(u)) for u in env("WATCH_UNITS", "").split()}
     msgs, units = check_units(starts, prev.get("units", {}))
-    disk, mem = disk_used_pct(), mem_avail_pct()
+    disk, (mem, swap) = disk_used_pct(), mem_pcts()
     disk_bad = disk >= float(env("DISK_ALERT_PCT") or 85)
     mem_bad = mem <= float(env("MEM_ALERT_PCT") or 10)
     msgs += check_level(disk_bad, prev.get("disk", False), f":floppy_disk: 디스크 사용률 {disk:.0f}%.", f":white_check_mark: 디스크 사용률이 {disk:.0f}%로 내려왔어요.")
     msgs += check_level(mem_bad, prev.get("mem", False), f":warning: 남은 메모리 {mem:.0f}%.", f":white_check_mark: 남은 메모리가 {mem:.0f}%로 회복됐어요.")
+    swap_bad = swap is not None and swap >= float(env("SWAP_ALERT_PCT") or 50)
+    if swap is not None:
+        msgs += check_level(swap_bad, prev.get("swap", False), f":warning: 스왑 사용률 {swap:.0f}%. 메모리가 새는 서비스가 있는지 확인해 보세요.", f":white_check_mark: 스왑 사용률이 {swap:.0f}%로 내려왔어요.")
     if msgs:
         send(webhook, f"*[{server}]*\n" + "\n".join(msgs))
     # 전송에 실패하면 예외로 끝나 상태를 저장하지 않는다 → 다음 실행이 다시 알린다
     with open(path + ".tmp", "w") as f:
-        json.dump({"units": units, "disk": disk_bad, "mem": mem_bad}, f)
+        json.dump({"units": units, "disk": disk_bad, "mem": mem_bad, "swap": swap_bad}, f)
     os.replace(path + ".tmp", path)
 
 

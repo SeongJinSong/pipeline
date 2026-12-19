@@ -1,6 +1,11 @@
+import json
+import os
+import tempfile
 import unittest
+from unittest import mock
 
-from host_check import check_level, check_units, unit_dir
+import host_check
+from host_check import check_level, check_units, mem_pcts, unit_dir
 
 
 class UnitsTest(unittest.TestCase):
@@ -37,6 +42,60 @@ class OtherTest(unittest.TestCase):
     def test_unit_dir(self):
         self.assertTrue(unit_dir("1001:bot", "/r").endswith("/user@1001.service/app.slice/bot.service"))
         self.assertEqual(unit_dir("sshd", "/r"), "/r/system.slice/sshd.service")
+
+
+class SwapTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+
+    def meminfo(self, total, free):
+        path = f"{self.dir}/meminfo"
+        with open(path, "w") as f:
+            f.write(f"MemTotal: 1000 kB\nMemAvailable: 400 kB\nSwapTotal: {total} kB\nSwapFree: {free} kB\n")
+        return path
+
+    def test_mem_pcts(self):
+        self.assertEqual(mem_pcts(self.meminfo(1000, 250)), (40, 75))
+        self.assertEqual(mem_pcts(self.meminfo(0, 0)), (40, None))
+
+    def run_main(self, swaps, send=None, **env):
+        """스왑 사용률을 차례로 주고 main 을 돌려 보낸 글을 모은다."""
+        out = []
+        env = {"STATE_FILE": f"{self.dir}/state.json", "SERVER_NAME": "s", **env}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch("sys.argv", ["host_check.py"]), \
+             mock.patch.object(host_check, "disk_used_pct", return_value=10), \
+             mock.patch.object(host_check, "send", send or (lambda _, text: out.append(text))):
+            for swap in swaps:
+                before = len(out)
+                with mock.patch.object(host_check, "mem_pcts", return_value=(50, swap)):
+                    host_check.main()
+                if len(out) == before:
+                    out.append("")
+        return out
+
+    def test_alerts_once_then_recovers(self):
+        r = self.run_main([49.9, 50, 80, 30, 30])
+        self.assertEqual([bool(m) for m in r], [False, True, False, True, False])
+        self.assertIn("스왑 사용률 50%", r[1])
+        self.assertIn("내려왔어요", r[3])
+
+    def test_no_swap_is_silent(self):
+        self.assertEqual(self.run_main([None, None]), ["", ""])
+
+    def test_threshold_from_env(self):
+        self.assertTrue(self.run_main([30], SWAP_ALERT_PCT="20")[0])
+
+    def test_state_from_old_version(self):
+        with open(f"{self.dir}/state.json", "w") as f:
+            json.dump({"units": {}, "disk": False, "mem": False}, f)
+        self.assertEqual([bool(m) for m in self.run_main([60, 60])], [True, False])
+
+    def test_failed_send_retries_next_run(self):
+        with self.assertRaises(OSError):
+            self.run_main([60], send=mock.Mock(side_effect=OSError))
+        self.assertTrue(self.run_main([60])[0])
 
 
 if __name__ == "__main__":
