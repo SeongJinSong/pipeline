@@ -1,0 +1,9 @@
+[Unit]
+Description=host-check 를 1분마다 실행
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
