@@ -2,6 +2,9 @@
 Description=common-data (공용 데이터: 공휴일 → app_common)
 After=network-online.target
 Wants=network-online.target
+# 재시작 한도는 [Unit] 에 있어야 적용된다: 1시간 간격으로 처음 + 재시도 5번까지
+StartLimitIntervalSec=20h
+StartLimitBurst=6
 
 [Service]
 Type=oneshot
@@ -10,11 +13,13 @@ Group=commondata
 WorkingDirectory=/srv/common-data
 EnvironmentFile=/srv/common-data/.env
 ExecStart=/usr/bin/node /srv/common-data/sync.mjs
-# 올해분 실패면 1시간 뒤 다시 (하루 최대 6번)
+# 매 실행 뒤 성공·실패를 보고 슬랙 알림 (실패 KST 하루 1건, 복구 1건). 상태는 /var/lib/common-data
+ExecStopPost=/usr/bin/node /srv/common-data/alert.mjs
+StateDirectory=common-data
+Environment=STATE_DIR=/var/lib/common-data
+# 올해분 실패면 1시간 뒤 다시 (한도는 [Unit] 의 StartLimit*)
 Restart=on-failure
 RestartSec=1h
-StartLimitIntervalSec=1d
-StartLimitBurst=6
 MemoryMax=96M
 NoNewPrivileges=true
 ProtectSystem=strict

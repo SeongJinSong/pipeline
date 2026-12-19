@@ -2,6 +2,6 @@
   "name": "common-data",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test holidays_test.mjs" },
+  "scripts": { "test": "node --test holidays_test.mjs alert_test.mjs" },
   "dependencies": { "pg": "^8.13.1" }
 }
