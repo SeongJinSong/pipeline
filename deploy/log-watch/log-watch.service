@@ -1,0 +1,24 @@
+[Unit]
+Description=log-watch (Caddy 접속 로그 -> Slack 보안 알림)
+After=network-online.target caddy.service
+Wants=network-online.target
+
+[Service]
+User=logwatch
+Group=logwatch
+SupplementaryGroups=caddy
+WorkingDirectory=/srv/log-watch
+ExecStart=/usr/bin/node /srv/log-watch/log-watch.js
+Restart=always
+RestartSec=5
+StateDirectory=log-watch
+MemoryMax=96M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadOnlyPaths=/var/log/caddy /srv/log-watch
+
+[Install]
+WantedBy=multi-user.target

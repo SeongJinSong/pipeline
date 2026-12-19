@@ -116,7 +116,14 @@ ls -1dt "$APP"/releases/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
 # Cloudflare Tunnel 라우트 (apps-setup.sh 가 만든 config.head.yml + apps.d/* → config.yml)
 HOST="api-$SLUG.$APPS_DOMAIN"
 ENTRY=/etc/cloudflared/apps.d/$SLUG
-WANT=$(printf '  - hostname: %s\n    service: http://127.0.0.1:%s\n' "$HOST" "$PORT")
+# 접속 로그용으로 Caddy 를 거치는 앱은 proxy-port.d/<slug> 에 Caddy 포트를 적어 둔다
+ROUTE_PORT=$PORT
+PROXY_FILE=/etc/cloudflared/proxy-port.d/$SLUG
+if [[ -f $PROXY_FILE ]]; then
+  ROUTE_PORT=$(<"$PROXY_FILE")
+  [[ $ROUTE_PORT =~ ^[0-9]{4}$ ]] || die "프록시 포트가 잘못됐어요: $PROXY_FILE"
+fi
+WANT=$(printf '  - hostname: %s\n    service: http://127.0.0.1:%s\n' "$HOST" "$ROUTE_PORT")
 if [[ -d /etc/cloudflared/apps.d && "$(cat "$ENTRY" 2>/dev/null)" != "$WANT" ]]; then
   printf '%s\n' "$WANT" > "$ENTRY"
   { cat /etc/cloudflared/config.head.yml; echo "ingress:"; cat /etc/cloudflared/apps.d/*; echo "  - service: http_status:404"; } \

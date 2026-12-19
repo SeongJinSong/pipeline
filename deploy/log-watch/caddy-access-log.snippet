@@ -1,0 +1,43 @@
+# 참고용 예시. 서버의 실제 /etc/caddy 설정은 이 레포에 없다.
+# ===== /etc/caddy/Caddyfile 맨 위에 넣는다 (전역 옵션은 파일의 첫 블록이어야 함) =====
+{
+	servers {
+		# 이 주소에서 온 요청만 CF-Connecting-IP를 믿고 client_ip로 쓴다.
+		# 127.0.0.1: cloudflared 터널, 나머지: Cloudflare 프록시 대역 (https://www.cloudflare.com/ips/)
+		trusted_proxies static 127.0.0.1/32 ::1/128 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers Cf-Connecting-Ip
+	}
+}
+
+# 앱별 접속 로그. 사용법: import access_log <앱이름>
+# 쿼리 문자열, 요청·응답 헤더, TLS 정보는 지우고 남긴다 (요청 본문은 Caddy가 원래 남기지 않음).
+(access_log) {
+	log {
+		output file /var/log/caddy/access-{args[0]}.log {
+			roll_size 10MiB
+			roll_keep 5
+			roll_keep_for 168h
+			mode 0640
+		}
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp \?.*$ ""
+				request>headers delete
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+# ===== 각 사이트 블록 안에 한 줄 추가 =====
+# example.com { import access_log <앱이름> ... }
+
+# ===== 터널로 받는 앱 API를 Caddy 경유로 (선택) =====
+# cloudflared 대상은 손으로 고치지 않고 /etc/cloudflared/proxy-port.d/<slug> 로 정한다 (README 참고).
+:8402 {
+	bind 127.0.0.1
+	import access_log <앱이름>
+	reverse_proxy 127.0.0.1:<앱 포트>
+}
