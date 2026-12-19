@@ -1,6 +1,7 @@
 import bolt from "@slack/bolt";
 import type { WebClient } from "@slack/web-api";
 import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChange } from "../flows/change.js";
+import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -23,6 +24,8 @@ import {
   ACTION_IDEA_DECLINE,
   ACTION_REJECT,
   ACTION_TOSS_CANCEL,
+  ACTION_IOS_BUILD,
+  ACTION_IOS_BUILD_CANCEL,
   ACTION_TOSS_RUN,
   deleteConfirmBlocks,
 } from "./blocks.js";
@@ -332,6 +335,12 @@ export function createSlackApp(
     const target = deps.store.getAppByChannel(event.channel);
     if (target) {
       if (!text && !images.length) return;
+      // "iOS 빌드해줘" 는 코드 수정이 아니라 [빌드] 확인 버튼 (docs/plans/0016)
+      if (!images.length && isIosBuildRequest(text)) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void offerIosBuild(full, target, threadTs).catch(fail("ios-build-offer"));
+        return;
+      }
       // "배포해줘" 는 코드 수정이 아니라 [배포] 버튼을 다시 띄운다 (말만으로 머지하지 않음, docs/plans/0012)
       if (event.thread_ts && !images.length && isDeployRequest(text)) {
         const offered = await offerDeploy(full, target, threadTs).catch((err: unknown) => {
@@ -544,6 +553,24 @@ export function createSlackApp(
       return;
     }
     void cancelConsoleOp(full, String((action as { value?: string }).value), body.user.id).catch(fail("toss-cancel"));
+  });
+
+  app.action(ACTION_IOS_BUILD, async ({ ack, body, action, respond }) => {
+    await ack();
+    if (!isAllowed(body.user.id)) {
+      await respond({ response_type: "ephemeral", replace_original: false, text: "iOS 빌드는 관리자(SLACK_ALLOWED_USERS)만 시작할 수 있어요." });
+      return;
+    }
+    void runIosBuild(full, String((action as { value?: string }).value), body.user.id).catch(async (err: unknown) => {
+      await respond({ response_type: "ephemeral", replace_original: false, text: String((err as Error).message ?? err) }).catch(() => undefined);
+      fail("ios-build")(err);
+    });
+  });
+
+  app.action(ACTION_IOS_BUILD_CANCEL, async ({ ack, body, action }) => {
+    await ack();
+    if (!isAllowed(body.user.id)) return;
+    void cancelIosBuild(full, String((action as { value?: string }).value), body.user.id).catch(fail("ios-build-cancel"));
   });
 
   return {

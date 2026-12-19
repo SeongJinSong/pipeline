@@ -12,6 +12,8 @@ export const ACTION_TOSS_RUN = "toss_console_run";
 export const ACTION_IDEA_CONFIRM = "idea_confirm";
 export const ACTION_IDEA_DECLINE = "idea_decline";
 export const ACTION_TOSS_CANCEL = "toss_console_cancel";
+export const ACTION_IOS_BUILD = "ios_build_run";
+export const ACTION_IOS_BUILD_CANCEL = "ios_build_cancel";
 
 const section = (text: string) => ({
   type: "section",
@@ -340,6 +342,28 @@ export function ideaConfirmBlocks(id: string, idea: string, opts: { console: boo
           text: { type: "plain_text", text: "아니요" },
           value: id,
         },
+      ],
+    },
+  ];
+}
+
+/** iOS 빌드 확인: main 의 버전·최근 커밋을 보여 주고 [빌드]/[취소] */
+export function iosBuildBlocks(id: string, info: { repo: string; version?: string; commits: string[] }): unknown[] {
+  const lines = [
+    `*iOS 빌드 → TestFlight* (${info.repo}, main${info.version ? `, 버전 ${info.version}` : ""})`,
+    info.commits.length ? `최근 커밋:\n${info.commits.map((c) => `• \`${c}\``).join("\n")}` : "",
+  ].filter(Boolean);
+  return [
+    section(lines.join("\n")),
+    {
+      type: "context",
+      elements: [{ type: "mrkdwn", text: "main 에 합쳐진 코드만 빌드해요. TestFlight 까지만 올리고, 앱스토어 정식 출시는 사람이 해요." }],
+    },
+    {
+      type: "actions",
+      elements: [
+        { type: "button", action_id: ACTION_IOS_BUILD, style: "primary", text: { type: "plain_text", text: "🏗️ 빌드" }, value: id },
+        { type: "button", action_id: ACTION_IOS_BUILD_CANCEL, text: { type: "plain_text", text: "취소" }, value: id },
       ],
     },
   ];
