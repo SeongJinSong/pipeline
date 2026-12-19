@@ -38,8 +38,20 @@ test("실패 알림 실행: 상태 파일·이유 파일을 쓰고, 슬랙 실�
   assert.match(sent[0], /error:empty/);
   assert.equal(JSON.parse(await readFile(join(dir, "alert.json"), "utf8")).failing, true);
 
+  // 복구 알림을 못 보내면 실패 상태로 남겨 다음 성공 때 다시 보낸다
   await run({ env: { ...env, SERVICE_RESULT: "success" }, fetchImpl: async () => new Response("no", { status: 500 }) });
+  assert.equal(JSON.parse(await readFile(join(dir, "alert.json"), "utf8")).failing, true);
+  await run({ env: { ...env, SERVICE_RESULT: "success" }, fetchImpl });
+  assert.match(sent.at(-1), /복구/);
   assert.equal(JSON.parse(await readFile(join(dir, "alert.json"), "utf8")).failing, false);
+
+  // 실패 알림을 못 보내면 같은 날 다음 재시도 때 다시 보낸다
+  const dir2 = await mkdtemp(join(tmpdir(), "cd-alert-"));
+  const env2 = { ...env, STATE_DIR: dir2 };
+  await run({ env: env2, fetchImpl: async () => new Response("no", { status: 500 }), now: at("2026-12-19T21:10:00Z") });
+  const before = sent.length;
+  await run({ env: env2, fetchImpl, now: at("2026-12-19T22:10:00Z") });
+  assert.equal(sent.length, before + 1);
 
   // 손으로 돌리면 시험 알림
   await run({ env: { STATE_DIR: dir, ALERT_WEBHOOK_URL: "https://hooks.example/x" }, fetchImpl });

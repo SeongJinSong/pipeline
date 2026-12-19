@@ -50,7 +50,11 @@ export async function run({ env = process.env, fetchImpl = fetch, now = new Date
   const out = decide({ result, reason, state, now });
   if (out.text) {
     try { await sendAlert({ url: env.ALERT_WEBHOOK_URL, text: out.text, fetchImpl }); }
-    catch (e) { console.error("[alert] 보내기 실패", e?.message); }
+    catch (e) {
+      // 못 보냈으면 보낸 것으로 치지 않는다: 실패 알림은 다음 재시도 때, 복구 알림은 다음 성공 때 다시 보낸다
+      console.error("[alert] 보내기 실패", e?.message);
+      out.state = result === "success" ? state : { ...out.state, lastAlertDay: state.lastAlertDay };
+    }
   }
   await writeFile(statePath, JSON.stringify(out.state));
   return out;
