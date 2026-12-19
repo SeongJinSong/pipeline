@@ -27,17 +27,31 @@ aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시�
   | ssh pipeline-bot 'sudo bash /home/pipeline/pipeline/deploy/common-data/provision.sh'
 # 코드
 cd /home/pipeline/pipeline/deploy/common-data
-sudo install -o root -g commondata -m 0640 holidays.mjs sync.mjs schema.sql package.json /srv/common-data/
-sudo bash -c 'cd /srv/common-data && npm install --omit=dev --no-audit --no-fund && chown -R root:commondata node_modules'
+sudo install -o root -g commondata -m 0640 holidays.mjs sync.mjs alert.mjs schema.sql package.json package-lock.json /srv/common-data/
+sudo bash -c 'cd /srv/common-data && npm ci --omit=dev --no-audit --no-fund && chown -R root:commondata node_modules'
 # 인증키 (화면에 안 보이게 입력)
 sudo bash -c 'read -rsp "인증키: " K; echo; echo "HOLIDAY_API_KEY=$K" >> /srv/common-data/.env'
+# 실패 알림 웹훅 (log-watch 와 같은 주소, 화면에 안 보이게)
+sudo bash -c 'grep ^SLACK_WEBHOOK_URL= /srv/log-watch/.env | sed s/^SLACK_WEBHOOK_URL=/ALERT_WEBHOOK_URL=/ >> /srv/common-data/.env'
 sudo install -o root -g root -m 0644 common-data.service common-data.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now common-data.timer
 sudo systemctl start common-data && journalctl -u common-data -n 5 --no-pager
 ```
 
 - `update.sh` 는 이 폴더를 갱신하지 않아요. 코드를 고치면 위 `install` 줄을 다시 실행해요.
-- 실패하면 서비스가 failed 상태가 되고, log-watch 의 `WATCH_UNITS` 에 `common-data` 를 넣으면 슬랙으로 알려요.
+- 올해분 받기가 실패하거나(빈 응답 포함) 작업이 죽으면 1시간 간격으로 다시 해요(처음 + 5번).
+- 실패 알림: 매 실행 뒤 `ExecStopPost` 의 `alert.mjs` 가 슬랙 #monitoring-alert 에 보내요.
+
+  | 상황 | 슬랙 |
+  |---|---|
+  | 성공 | 없음 |
+  | 올해분 실패·빈 응답, DB 실패, 작업이 죽음 | 1건 (이유 코드만, KST 하루 1건) |
+  | 같은 날 재시도도 실패 | 없음 (다음 날도 실패면 다시 1건) |
+  | 실패하다 성공 | "복구" 1건 |
+  | 내년분만 실패·없음 | 없음, 로그만 |
+  | 슬랙 전송 실패 | 작업에 영향 없음, 로그만 |
+- log-watch 의 `WATCH_UNITS` 에는 넣지 않아요. 한 번 돌고 끝나는 서비스라 정상일 때도 멈춤으로 보여 잘못된 알림이 와요.
+- 알림 시험: `sudo -u commondata bash -c 'set -a; . /srv/common-data/.env; STATE_DIR=/tmp node /srv/common-data/alert.mjs'`
 - 시험: `npm install && TEST_DATABASE_URL=postgres://... npm test` (DB 없이 돌리면 파싱 시험만)
 
 ## 끄기
