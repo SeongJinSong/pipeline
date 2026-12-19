@@ -1,0 +1,7 @@
+{
+  "name": "common-data",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "pg": "^8.13.1" }
+}
