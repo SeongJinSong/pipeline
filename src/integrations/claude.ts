@@ -135,6 +135,11 @@ export class ClaudeClient {
     return this.structured(SpecRevisionSchema, REVISE_SYSTEM, revisionPrompt(idea, spec, history, message), images);
   }
 
+  /** 스키마에 맞는 JSON 한 번 만들기 (디피 상세페이지 등). images 는 Claude 가 직접 본다 */
+  async generate<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[] = []): Promise<z.infer<T>> {
+    return this.structured(schema, system, prompt, images);
+  }
+
   private async structured<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[]): Promise<z.infer<T>> {
     return this.client ? this.viaApi(this.client, schema, system, prompt, images) : this.viaCli(schema, system, prompt, images);
   }

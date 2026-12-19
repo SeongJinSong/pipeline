@@ -82,6 +82,25 @@ export interface DraftRecord {
   created_at: string;
 }
 
+/** 디피 상세페이지 스레드 (docs/plans/0013) */
+export interface DesignRecord {
+  id: number;
+  channel_id: string;
+  thread_ts: string;
+  /** 처음 받은 스토리 */
+  story: string;
+  /** DetailPage JSON (아직 못 만들었으면 '{}') */
+  page_json: string;
+  /** DesignTurn[] JSON */
+  history_json: string;
+  /** 스레드에 붙인 제품 사진 (Slack 파일 정보 JSON 배열). 고칠 때마다 다시 받는다 */
+  files_json: string;
+  /** 올린 초안 버전 (0 = 아직 없음) */
+  version: number;
+  created_by: string;
+  created_at: string;
+}
+
 export class Store {
   private db: Database.Database;
 
@@ -145,6 +164,19 @@ export class Store {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       CREATE INDEX IF NOT EXISTS reviews_change ON reviews(change_id);
+      CREATE TABLE IF NOT EXISTS designs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel_id TEXT NOT NULL,
+        thread_ts TEXT NOT NULL,
+        story TEXT NOT NULL,
+        page_json TEXT NOT NULL DEFAULT '{}',
+        history_json TEXT NOT NULL DEFAULT '[]',
+        files_json TEXT NOT NULL DEFAULT '[]',
+        version INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(channel_id, thread_ts)
+      );
     `);
     // 이전 버전 DB 마이그레이션
     const appCols = (this.db.prepare("PRAGMA table_info(apps)").all() as Array<{ name: string }>).map((c) => c.name);
@@ -278,6 +310,26 @@ export class Store {
   getDraftByThread(channelId: string, threadTs: string): DraftRecord | undefined {
     return this.db.prepare(`SELECT * FROM drafts WHERE channel_id = ? AND thread_ts = ?`).get(channelId, threadTs) as
       | DraftRecord
+      | undefined;
+  }
+
+  createDesign(d: Pick<DesignRecord, "channel_id" | "thread_ts" | "story" | "created_by">): DesignRecord {
+    const info = this.db
+      .prepare(`INSERT INTO designs (channel_id, thread_ts, story, created_by) VALUES (?, ?, ?, ?)`)
+      .run(d.channel_id, d.thread_ts, d.story, d.created_by);
+    return this.db.prepare(`SELECT * FROM designs WHERE id = ?`).get(Number(info.lastInsertRowid)) as DesignRecord;
+  }
+
+  updateDesign(id: number, patch: Partial<Omit<DesignRecord, "id">>): void {
+    const keys = Object.keys(patch);
+    if (!keys.length) return;
+    const sets = keys.map((k) => `${k} = @${k}`).join(", ");
+    this.db.prepare(`UPDATE designs SET ${sets} WHERE id = @id`).run({ ...patch, id });
+  }
+
+  getDesignByThread(channelId: string, threadTs: string): DesignRecord | undefined {
+    return this.db.prepare(`SELECT * FROM designs WHERE channel_id = ? AND thread_ts = ?`).get(channelId, threadTs) as
+      | DesignRecord
       | undefined;
   }
 

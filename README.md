@@ -74,6 +74,8 @@ Node 22+, git 이 필요합니다. 맥북에서 띄워도 되고, 상시 운영�
 | 결과 메시지 | 🚀 배포 / 닫기 | 머지 후 프로덕션 배포 / PR 닫기 |
 | PR 스레드 | `@리비` / `리비야 …` | (리뷰어 켰을 때) 다시 리뷰. 리비는 PR 마다 자동으로도 리뷰해요 → [docs/REVIEWER.md](docs/REVIEWER.md) |
 
+**디피 (상세페이지)**: 세 번째 Slack 앱 디피에게 `@디피 제품 이야기…`(+ 제품 사진)를 보내면 스마트스토어 상세페이지 860px 초안 이미지와 미리캔버스에 붙일 문구를 스레드에 올려요. 같은 스레드 답글로 고쳐요. 벌꿀툰은 다음 단계 → [docs/DESIGNER.md](docs/DESIGNER.md)
+
 **스크린샷**: PRD 아이디어·PRD 스레드 답·코드 수정 요청에 이미지(png·jpg·gif·webp, HEIC 는 Slack 썸네일로)를 붙이면 파피가 같이 봐요. 메시지 하나에 5장까지, 글 없이 이미지만 올려도 돼요. 코드 수정 에이전트와 리비는 스레드 앞쪽에 올린 스크린샷도 `slack_read_image` 도구로 직접 열어요. 이미 있는 `files:read` 권한만 써요 ([0010](docs/plans/0010-slack-images.md)).
 
 **휴대폰 화면 확인**: 파피는 화면을 고치면 작업 서버의 헤드리스 Chromium 으로 휴대폰 폭(390px) 화면을 직접 찍어 보고, 찍은 화면을 스레드에 올려요. GitHub·Vercel 로그인이 없어도 결과를 볼 수 있어요. 리비도 그 스크린샷으로 리뷰해요. 파피 Slack 앱에 `files:write` 권한이 필요해요 ([0011](docs/plans/0011-browser-screenshots.md), 서버 준비는 deploy/README.md '브라우저').

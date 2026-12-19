@@ -7,6 +7,7 @@ import { deleteApp, findApp } from "../flows/delete.js";
 import { cancelDraft, launchDraft, reviseDraft, showDraft, startDraft } from "../flows/draft.js";
 import { askBeforeDraft, confirmIdea, declineIdea } from "../flows/intent.js";
 import { handleReviewerMention } from "../flows/review.js";
+import { handleDesignMessage } from "../flows/design.js";
 import { githubTools, SlackReader, slackTools } from "../integrations/agenttools.js";
 import { AgentToolServer } from "../integrations/toolserver.js";
 import { browserTools, Screenshotter, ShotCollector } from "../integrations/browser.js";
@@ -118,13 +119,15 @@ export function slackNotifier(client: WebClient): Notifier {
 }
 
 export function createSlackApp(
-  deps: Omit<Deps, "notifier" | "reviewerNotifier">,
+  deps: Omit<Deps, "notifier" | "reviewerNotifier" | "designerNotifier">,
   opts: {
     botToken: string;
     appToken: string;
     launchChannel?: string;
     /** 두 번째 Slack 앱(리뷰어) 토큰. 있으면 같은 프로세스에서 같이 돈다 */
     reviewer?: { botToken: string; appToken: string };
+    /** 세 번째 Slack 앱(디피, 상세페이지) 토큰. 있으면 같은 프로세스에서 같이 돈다 (docs/DESIGNER.md) */
+    designer?: { botToken: string; appToken: string };
   },
 ) {
   const app = new App({ token: opts.botToken, appToken: opts.appToken, socketMode: true });
@@ -134,6 +137,11 @@ export function createSlackApp(
       ? new App({ token: opts.reviewer.botToken, appToken: opts.reviewer.appToken, socketMode: true })
       : undefined;
   const reviewerNotifier = reviewerApp ? slackNotifier(reviewerApp.client) : undefined;
+  const designerApp = opts.designer
+    ? new App({ token: opts.designer.botToken, appToken: opts.designer.appToken, socketMode: true })
+    : undefined;
+  const designerNotifier = designerApp ? slackNotifier(designerApp.client) : undefined;
+  const screenshotter = new Screenshotter({ executablePath: deps.config.BROWSER_EXECUTABLE });
   // 코드 수정 에이전트용 읽기 전용 도구 (파피 봇 토큰으로 Slack, 봇 GitHub 토큰으로 이 레포 이슈)
   // + 헤드리스 Chromium 스크린샷 (docs/plans/0011). 찍은 화면은 shots 에 모였다가 스레드에 올라간다
   const shots = deps.shots ?? new ShotCollector();
@@ -142,9 +150,17 @@ export function createSlackApp(
     new AgentToolServer([
       ...slackTools(new SlackReader(app.client, notifier.download!.bind(notifier))),
       ...githubTools(deps.github.octokit),
-      ...browserTools(new Screenshotter({ executablePath: deps.config.BROWSER_EXECUTABLE }), shots),
+      ...browserTools(screenshotter, shots),
     ]);
-  const full: Deps = { ...deps, notifier, reviewerNotifier, agentTools, shots };
+  const full: Deps = {
+    ...deps,
+    notifier,
+    reviewerNotifier,
+    designerNotifier,
+    renderHtml: deps.renderHtml ?? ((html, o) => screenshotter.renderHtml(html, o)),
+    agentTools,
+    shots,
+  };
   const allowed = new Set(deps.config.SLACK_ALLOWED_USERS);
   const isAllowed = (userId: string) => allowed.size === 0 || allowed.has(userId);
   // SLACK_OPEN_ACCESS=true: 워크스페이스 누구나 앱 만들기·요청·배포 가능. 레포 연결/삭제는 SLACK_ALLOWED_USERS(관리자)만.
@@ -368,6 +384,47 @@ export function createSlackApp(
     await onReviewerCall(event);
   });
 
+  /** 디피: 스토리 → 상세페이지 초안. 같은 스레드 일은 한 줄로 */
+  const onDesignerCall = async (event: { channel: string; ts: string; thread_ts?: string; user?: string; text: string; files?: SlackFile[] }) => {
+    if (!designerApp) return;
+    const user = event.user ?? "";
+    const threadTs = event.thread_ts ?? event.ts;
+    if (!canUse(user)) {
+      await designerApp.client.chat.postMessage({ channel: event.channel, thread_ts: threadTs, text: "디피는 승인된 멤버만 부를 수 있어요." });
+      return;
+    }
+    await designerApp.client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+    void deps.queue
+      .run(`design-${event.channel}-${threadTs}`, () =>
+        handleDesignMessage(full, { channel: event.channel, threadTs, userId: user, text: stripMentions(event.text), files: event.files }),
+      )
+      .catch(fail("designer"));
+  };
+
+  designerApp?.event("app_mention", async ({ event }) => {
+    await onDesignerCall(event as typeof event & { files?: SlackFile[] });
+  });
+
+  // 디피 스레드에서는 멘션 없이 답해도 고친다. `디피야 …` 로 시작하면 멘션처럼
+  designerApp?.message(async ({ message, context }) => {
+    const m = message as { subtype?: string; bot_id?: string; thread_ts?: string; ts: string; text?: string; user?: string; channel: string; files?: SlackFile[] };
+    if ((m.subtype && m.subtype !== "file_share") || m.bot_id || !m.user) return;
+    const text = m.text ?? "";
+    if (!text && !imageFiles(m.files).length) return;
+    if (context.botUserId && text.includes(`<@${context.botUserId}>`)) return; // app_mention 이 처리
+    const called = parseCallName(text, deps.config.DESIGNER_CALL_NAMES ?? []);
+    if (called !== null) {
+      await onDesignerCall({ ...m, text: called });
+      return;
+    }
+    if (m.thread_ts && deps.store.getDesignByThread(m.channel, m.thread_ts)) {
+      // 다른 봇을 부른 글(`@파피 …`, `리비야 …`)은 디피 일이 아니다
+      const others = [...(deps.config.BOT_CALL_NAMES ?? []), ...(deps.config.REVIEWER_CALL_NAMES ?? [])];
+      if (parseCallName(text, others) !== null || /<@[A-Z0-9]+>/.test(text)) return;
+      await onDesignerCall({ ...m, text });
+    }
+  });
+
   // PRD 스레드에서는 멘션 없이 답해도 PRD를 고친다 (message.channels 이벤트 구독 필요)
   app.message(async ({ message, context }) => {
     const m = message as {
@@ -493,9 +550,11 @@ export function createSlackApp(
     /** 파피 Bolt 앱 (테스트·로그용) */
     app,
     reviewerApp,
+    designerApp,
     async start() {
       await app.start();
       if (reviewerApp) await reviewerApp.start();
+      if (designerApp) await designerApp.start();
     },
   };
 }
