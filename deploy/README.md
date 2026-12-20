@@ -62,6 +62,8 @@ sudo bash /home/pipeline/pipeline/deploy/update.sh
 | 로그 | `journalctl -u pipeline -f` |
 | 재시작 | `sudo systemctl restart pipeline` |
 | 멈춤 | `sudo systemctl stop pipeline` |
+| 앱 출시 준비용 키 | `.env` 에 `EXPO_TOKEN`, 구글 키 파일은 `/home/pipeline/google-play-key.json` (pipeline 소유, 600) 에 두고 `GOOGLE_PLAY_KEY_FILE` 로 가리킴. 재시작 (docs/plans/0022) |
+| 작업 폴더 | `.env` 에 `WORKSPACE_DIR=/home/pipeline/workspaces` |
 | `.env` 수정 | `sudo -u pipeline nano /home/pipeline/pipeline/.env` 후 재시작 |
 
 ## 앱인토스 콘솔 MCP (Slack 에서 콘솔 작업)

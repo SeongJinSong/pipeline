@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AppRecord } from "../store.js";
 import type { Deps } from "./context.js";
+import { needsFirstIosBuild, postFirstIosBuild } from "./appsetup.js";
 import { iosBuildBlocks, type BuildChoice } from "../slack/blocks.js";
 
 const section = (text: string) => ({ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } });
@@ -35,13 +36,15 @@ export const BUILD_TARGETS: BuildTarget[] = [
     key: "android",
     workflow: "android-build.yml",
     label: "🤖 Android → Play 내부 테스트",
-    done: "Play Console 내부 테스트에 올렸어요. 몇 분 뒤 테스터 휴대폰의 Play 스토어에서 업데이트하면 돼요.",
-    missing: "레포에 `android-build.yml` 이 아직 없어요. `@파피 안드로이드 빌드 워크플로 만들어줘` 로 추가할 수 있어요 (Play Console 서비스 계정 키를 EAS 에 등록해야 해요).",
+    done: "Play Console 내부 테스트에 올렸어요. 초안으로 올라갔으면 Play Console 에서 출시를 눌러야 테스터에게 보여요.",
+    missing: "레포에 `android-build.yml` 이 아직 없어요. `@파피 앱 출시 준비해줘` 로 추가할 수 있어요.",
   },
 ];
 
 /** 예전 이름 (iOS 워크플로) */
 export const IOS_WORKFLOW = BUILD_TARGETS[0].workflow;
+/** templates/mobile/android-build.yml 의 제출 단계 이름 */
+export const PLAY_SUBMIT_STEP = "Play 내부 테스트에 올리기";
 const TTL_MS = 6 * 60 * 60 * 1000;
 
 interface PendingBuild {
@@ -100,10 +103,13 @@ async function activeRun(deps: Deps, repo: string, workflow: string) {
 }
 
 /** 대상마다 고를 수 있는지 (워크플로 있음·빌드 중 아님) */
-async function choicesFor(deps: Deps, repo: string): Promise<Array<BuildChoice & { exists: boolean }>> {
+async function choicesFor(deps: Deps, repo: string): Promise<Array<BuildChoice & { exists: boolean; firstBuild?: boolean }>> {
   return Promise.all(
     BUILD_TARGETS.map(async (t) => {
       if (!(await hasWorkflow(deps, repo, t.workflow))) return { key: t.key, label: t.label, available: false, exists: false, note: t.missing };
+      if (t.key === "ios" && (await needsFirstIosBuild(deps, repo))) {
+        return { key: t.key, label: t.label, available: false, exists: true, firstBuild: true, note: "첫 빌드는 맥에서 한 번 해야 해요 (아래 안내)." };
+      }
       const run = await activeRun(deps, repo, t.workflow).catch(() => undefined);
       if (run) return { key: t.key, label: t.label, available: false, exists: true, note: `⏳ 이미 빌드 중이에요: ${run.html_url}` };
       return { key: t.key, label: t.label, available: true, exists: true };
@@ -134,6 +140,11 @@ export async function offerIosBuild(deps: Deps, app: AppRecord, threadTs: string
     return true;
   }
   const ready = choices.filter((c) => c.available);
+  const firstIos = choices.some((c) => c.firstBuild);
+  if (!ready.length && firstIos) {
+    await postFirstIosBuild(deps, app, threadTs);
+    return true;
+  }
   if (!ready.length) {
     await post(`⏳ 고를 수 있는 빌드가 모두 진행 중이에요. 끝나면 다시 요청해 주세요.\n${choices.filter((c) => c.note && c.exists).map((c) => `${c.label}: ${c.note}`).join("\n")}`);
     return true;
@@ -145,6 +156,7 @@ export async function offerIosBuild(deps: Deps, app: AppRecord, threadTs: string
   const blocks = iosBuildBlocks(id, { repo: app.repo, ...info, choices });
   const messageTs = await post(intro ?? "어떤 앱을 빌드할까요?", intro ? [section(intro), ...blocks] : blocks);
   pending.set(id, { appId: app.id, repo: app.repo, channel: app.slack_channel_id, threadTs, messageTs, createdAt: now, keys: ready.map((c) => c.key) });
+  if (firstIos) await postFirstIosBuild(deps, app, threadTs);
   return true;
 }
 
@@ -164,7 +176,7 @@ export async function offerIosBuildAfterMerge(deps: Deps, app: AppRecord, thread
   const touched = files?.filter((f) => APP_PATHS.test(f.filename)).length;
   if (files && !touched) return false;
   const choices = await choicesFor(deps, app.repo);
-  if (!choices.some((c) => c.available)) {
+  if (!choices.some((c) => c.available || c.firstBuild)) {
     await deps.notifier.post(app.slack_channel_id, "📱 앱 코드도 바뀌었는데, 이미 앱 빌드가 돌고 있어요. 끝나면 `@파피 앱 빌드해줘` 로 다시 올려 주세요.", { threadTs });
     return true;
   }
@@ -248,7 +260,11 @@ async function runTarget(deps: Deps, p: PendingBuild, t: BuildTarget, userId: st
     }
     const { data: jobs } = await gh.actions.listJobsForWorkflowRun({ ...split(p.repo), run_id: run.id });
     const step = jobs.jobs.flatMap((j) => j.steps ?? []).find((s) => s.conclusion === "failure")?.name;
-    await say(`❌ 빌드가 실패했어요${step ? ` (단계: ${step})` : ""}. ${r.html_url}`);
+    const byHand =
+      step === PLAY_SUBMIT_STEP
+        ? "\n빌드는 됐는데 Play 가 업로드를 받지 않았어요. 이유는 실행 기록에, 빌드 파일(.aab) 링크는 실행 요약에 있어요. 앱의 첫 업로드라면 Play Console → 내부 테스트 → 새 버전 만들기에서 그 파일을 직접 올린 뒤 다시 빌드해 주세요."
+        : "";
+    await say(`❌ 빌드가 실패했어요${step ? ` (단계: ${step})` : ""}. ${r.html_url}${byHand}`);
     return;
   }
   await say(`⌛ ${Math.round(maxWait / 60_000)}분이 지나도 끝나지 않아 지켜보기를 멈췄어요. ${run.html_url}`);

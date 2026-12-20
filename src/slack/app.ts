@@ -4,6 +4,7 @@ import type { WebClient } from "@slack/web-api";
 import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChange } from "../flows/change.js";
 import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendDeploy, parseBackendLink, runBackendDeploy } from "../flows/backenddeploy.js";
 import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
+import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -17,6 +18,8 @@ import { browserTools, Screenshotter, ShotCollector } from "../integrations/brow
 import { imageFiles, type SlackFileLike } from "../integrations/slackimages.js";
 import { cancelConsoleOp, handleConsoleRequest, parseConsoleRequest, runConsoleOp } from "../flows/tossops.js";
 import {
+  ACTION_APP_SETUP,
+  ACTION_APP_SETUP_CANCEL,
   ACTION_APPROVE,
   ACTION_DELETE,
   ACTION_DRAFT_CANCEL,
@@ -24,6 +27,7 @@ import {
   ACTION_DRAFT_SHOW,
   ACTION_IDEA_CONFIRM,
   ACTION_IDEA_DECLINE,
+  ACTION_FIRST_IOS_DONE,
   ACTION_REJECT,
   ACTION_TOSS_CANCEL,
   ACTION_IOS_BUILD,
@@ -340,6 +344,12 @@ export function createSlackApp(
     const target = deps.store.getAppByChannel(event.channel);
     if (target) {
       if (!text && !images.length) return;
+      // "앱 출시 준비해줘": 대상 버튼. 시작은 관리자만 (docs/plans/0022)
+      if (!images.length && isAppSetupRequest(text)) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void offerAppSetup(full, target, threadTs).catch(fail("app-setup-offer"));
+        return;
+      }
       // "iOS 빌드해줘" 는 코드 수정이 아니라 [빌드] 확인 버튼 (docs/plans/0016)
       if (!images.length && isIosBuildRequest(text)) {
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
@@ -595,6 +605,31 @@ export function createSlackApp(
       await respond({ response_type: "ephemeral", replace_original: false, text: String((err as Error).message ?? err) }).catch(() => undefined);
       fail("ios-build")(err);
     });
+  });
+
+  for (const [id, run] of [
+    [new RegExp(`^${ACTION_APP_SETUP}:`), runAppSetup],
+    [ACTION_FIRST_IOS_DONE, finishFirstIosBuild],
+  ] as const) {
+    app.action(id, async ({ ack, body, action, respond }) => {
+      await ack();
+      if (!isAllowed(body.user.id)) {
+        await respond({ response_type: "ephemeral", replace_original: false, text: "앱 출시 준비는 관리자(SLACK_ALLOWED_USERS)만 할 수 있어요." });
+        return;
+      }
+      const msg = (body as { message?: { ts: string; thread_ts?: string } }).message;
+      if (!msg) return;
+      void run(full, String((action as { value?: string }).value), body.user.id, { ts: msg.ts, threadTs: msg.thread_ts ?? msg.ts }).catch(async (err: unknown) => {
+        await respond({ response_type: "ephemeral", replace_original: false, text: String((err as Error).message ?? err) }).catch(() => undefined);
+        fail("app-setup")(err);
+      });
+    });
+  }
+
+  app.action(ACTION_APP_SETUP_CANCEL, async ({ ack, body, respond }) => {
+    await ack();
+    if (!isAllowed(body.user.id)) return;
+    await respond({ replace_original: true, text: `<@${body.user.id}> 님이 앱 출시 준비를 취소했어요.` });
   });
 
   app.action(ACTION_BACKEND_DEPLOY, async ({ ack, body, action, respond }) => {

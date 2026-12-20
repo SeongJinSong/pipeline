@@ -88,6 +88,14 @@ const schema = z.object({
   /** 앱 백엔드 포트는 APPS_PORT_BASE + 앱 id */
   APPS_PORT_BASE: z.coerce.number().int().default(4100),
 
+  // 휴대폰 앱 출시 준비 (선택, docs/plans/0022). 파피가 앱 레포 Secrets 로 복사한다
+  /** expo.dev 로봇 토큰. 없으면 `앱 출시 준비` 를 시작하지 않는다 */
+  EXPO_TOKEN: z.string().optional().or(z.literal("").transform(() => undefined)),
+  /** 새 Expo 프로젝트를 만들 계정 (app.json 에 owner 가 있으면 그것) */
+  EXPO_ACCOUNT: z.string().default("ohusai"),
+  /** 구글 서비스 계정 키 JSON 파일 경로 (600). 없으면 안드로이드만 막힌다 */
+  GOOGLE_PLAY_KEY_FILE: z.string().optional().or(z.literal("").transform(() => undefined)),
+
   // 앱인토스 (선택: 토스 미니앱으로 내는 앱)
   /** 앱인토스 콘솔 워크스페이스 → '키' 메뉴에서 발급한 API 키. 없으면 번들 업로드를 건너뛴다 */
   APPS_IN_TOSS_API_KEY: z.string().optional(),

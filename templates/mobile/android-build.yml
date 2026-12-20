@@ -1,0 +1,85 @@
+# 안드로이드 빌드 → Google Play 내부 테스트. 파피 슬랙 버튼(또는 Actions 의 Run workflow)으로만 실행한다.
+# 빌드·서명 키 보관은 Expo 클라우드(EAS). 필요한 비밀값은 EXPO_TOKEN, GOOGLE_SERVICE_ACCOUNT_KEY (파피가 넣는다).
+# 정식 출시는 하지 않는다. 사람이 Play Console 에서 한다.
+name: 안드로이드 빌드 (Play 내부 테스트)
+
+on:
+  workflow_dispatch:
+    inputs:
+      requested_by:
+        description: "요청한 사람 (파피가 채움, 기록용)"
+        required: false
+        default: ""
+
+concurrency:
+  group: android-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: main 에서만
+        if: github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          echo "::error::main 브랜치만 빌드해요 (지금 ${GITHUB_REF})"
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: 비밀값 확인
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+        run: |
+          fail=0
+          if [ -z "$EXPO_TOKEN" ]; then echo "::error::레포 Secrets 에 EXPO_TOKEN 이 없어요"; fail=1; fi
+          if [ -z "$GOOGLE_SERVICE_ACCOUNT_KEY" ]; then echo "::error::레포 Secrets 에 GOOGLE_SERVICE_ACCOUNT_KEY 가 없어요"; fail=1; fi
+          exit $fail
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+          packager: npm
+
+      - run: npm ci
+
+      - name: 타입 검사
+        run: npx tsc --noEmit
+
+      - name: EAS 빌드
+        id: eas
+        run: |
+          eas build -p android --profile production --non-interactive --json > /tmp/build.json
+          node -e '
+            const b = JSON.parse(require("fs").readFileSync("/tmp/build.json", "utf8"))[0];
+            const file = b.artifacts?.applicationArchiveUrl ?? b.artifacts?.buildUrl ?? "-";
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### 안드로이드 빌드\n\n- ${b.appVersion} (빌드 ${b.appBuildVersion}) ${b.status}\n- 빌드 파일(.aab): ${file}\n- 커밋 ${process.env.GITHUB_SHA.slice(0, 7)}\n`);
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, `build_id=${b.id}\n`);
+          '
+
+      # 키는 레포 폴더 밖에 잠깐 둔다 (EAS 로 올라가는 프로젝트 압축에 섞이지 않게)
+      - name: Play 내부 테스트에 올리기
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+          BUILD_ID: ${{ steps.eas.outputs.build_id }}
+        run: |
+          umask 077
+          trap 'rm -f /tmp/google-play-key.json' EXIT
+          printf '%s' "$GOOGLE_SERVICE_ACCOUNT_KEY" > /tmp/google-play-key.json
+          eas submit -p android --profile production --id "$BUILD_ID" --non-interactive

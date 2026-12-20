@@ -84,6 +84,8 @@ Node 22+, git 이 필요합니다. 맥북에서 띄워도 되고, 상시 운영�
 
 **Slack 에서 배포까지**: 앱 채널에서 `@파피 앱 빌드해줘` → [🍎 iOS → TestFlight] [🤖 Android → Play 내부 테스트] [모두 빌드] 중 골라 누르기 ([0018](docs/plans/0018-slack-mrkdwn-build-choices.md)). `@파피 운영 배포해줘` → main 의 `backend/` 를 서버에 올리는 [운영 배포] ([0019](docs/plans/0019-backend-deploy-from-slack.md)). 서버에 이미 돌던 연결 앱 백엔드는 관리자가 한 번 `@파피 백엔드 연결 <포트>` 로 묶으면, 그 뒤 [배포](머지) 때 백엔드도 같이 올라가요.
 
+**휴대폰 앱 출시 준비**: 앱 채널에서 `@파피 앱 출시 준비해줘` → iOS·안드로이드를 고르면 레포 Secrets, Expo 프로젝트, 설정 PR 을 만들어요. 첫 iOS 빌드는 맥에서 한 번, 안드로이드는 Play Console 앱 만들기를 사람이 해요. 관리자만 ([0022](docs/plans/0022-app-release-setup.md)).
+
 **권한**: 기본은 `SLACK_ALLOWED_USERS` 에 있는 사람만 앱 생성·코드 수정·배포를 할 수 있어요. `SLACK_OPEN_ACCESS=true` 면 워크스페이스 누구나 요청·배포 버튼을 쓸 수 있고, 레포 연결(`/connectapp`)과 삭제(`/deleteapp`)만 `SLACK_ALLOWED_USERS` 가 해요.
 
 **기존 레포 연결**: 봇이 만들지 않은 서비스도 `/connectapp` 으로 채널에 붙일 수 있어요. Vercel 프로젝트가 연결된 레포면 프리뷰·운영 URL까지 따라가고, 아니면(Cloudflare 등) PR을 만들고 [배포] 시 기본 브랜치에 머지해 레포의 자동 배포에 맡겨요. 연결한 레포에 `/deleteapp` 을 하면 연결만 끊고 레포·배포는 그대로 둬요.
