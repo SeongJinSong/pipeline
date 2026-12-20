@@ -18,6 +18,8 @@ export interface AppRecord {
   needs_backend: number;
   /** 백엔드를 올린 곳: 'lambda' | 'ec2' | null(없음·옛 앱은 needs_backend 이면 lambda) */
   backend_host: string | null;
+  /** 백엔드 포트를 직접 정한 앱 (서버에 이미 돌던 연결 앱). null 이면 APPS_PORT_BASE + id */
+  backend_port: number | null;
   /** 1 = /connectapp 으로 연결한 기존 레포 (봇이 만든 게 아니라 지우지 않는다) */
   connected: number;
   /** GitHub Project(v2) 보드 (만들지 못했으면 null) */
@@ -183,6 +185,7 @@ export class Store {
     if (!appCols.includes("connected")) this.db.exec("ALTER TABLE apps ADD COLUMN connected INTEGER NOT NULL DEFAULT 0");
     if (!appCols.includes("project_id")) this.db.exec("ALTER TABLE apps ADD COLUMN project_id TEXT");
     if (!appCols.includes("backend_host")) this.db.exec("ALTER TABLE apps ADD COLUMN backend_host TEXT");
+    if (!appCols.includes("backend_port")) this.db.exec("ALTER TABLE apps ADD COLUMN backend_port INTEGER");
     if (!appCols.includes("project_url")) this.db.exec("ALTER TABLE apps ADD COLUMN project_url TEXT");
     const changeCols = (this.db.prepare("PRAGMA table_info(changes)").all() as Array<{ name: string }>).map((c) => c.name);
     if (!changeCols.includes("issue_number")) this.db.exec("ALTER TABLE changes ADD COLUMN issue_number INTEGER");
