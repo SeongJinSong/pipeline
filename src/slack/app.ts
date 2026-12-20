@@ -506,7 +506,10 @@ export function createSlackApp(
       return;
     }
     const changeId = Number((action as { value?: string }).value);
-    void approveChange(full, changeId, body.user.id).catch(fail("approve"));
+    // 누른 버튼 메시지: 머지 뒤 버튼을 걷어 내고 결과를 붙인다 (docs/plans/0017)
+    const msg = (body as { message?: { ts?: string; blocks?: unknown[] } }).message;
+    const clicked = msg?.ts ? { ts: msg.ts, blocks: msg.blocks } : undefined;
+    void approveChange(full, changeId, body.user.id, clicked).catch(fail("approve"));
   });
 
   app.action(ACTION_REJECT, async ({ ack, body, action, respond }) => {

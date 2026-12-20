@@ -197,9 +197,16 @@ describe("요구사항 → PR → 승인 흐름", () => {
     expect(posts.at(-1)!.text).toContain("머지하지 못했어요");
 
     gh.mergePr = realMerge;
-    await approveChange(deps, change.id, "U4");
+    const buttons = [{ type: "section", text: { type: "mrkdwn", text: "PR" } }, { type: "actions", elements: [] }];
+    await approveChange(deps, change.id, "U4", { ts: "btn-1", blocks: buttons });
     expect(deps.store.getChange(change.id)!.status).toBe("merged");
     expect(posts.at(-1)!.text).toContain("자동 배포");
+    // 결과 글에 누가·어느 PR 인지 남고, 누른 버튼은 걷힌다
+    expect(posts.at(-1)!.text).toContain("<@U4>");
+    expect(posts.at(-1)!.text).toMatch(/PR #\d+/);
+    const settled = posts.find((p) => p.text.startsWith("[update btn-1]"))!;
+    expect(JSON.stringify(settled.blocks)).not.toContain('"actions"');
+    expect(JSON.stringify(settled.blocks)).toContain("배포(머지)했어요");
   });
 
   it("앱인토스 미니앱: PR마다 테스트 번들, 승인하면 main 번들을 올리고 출시는 콘솔에서 하라고 알린다", async () => {

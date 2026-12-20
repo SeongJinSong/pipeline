@@ -11,6 +11,7 @@ import type { Deps } from "./context.js";
 import { describeError } from "../util/errors.js";
 import { uploadTossBundle } from "./toss.js";
 import { deployEc2Backend } from "./appbackend.js";
+import { offerIosBuildAfterMerge } from "./iosbuild.js";
 import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
 import { announceLoopEnd, reviewEnabled, scheduleReview } from "./review.js";
 
@@ -329,8 +330,20 @@ export function offerDeploy(deps: Deps, app: AppRecord, threadTs: string): Promi
   });
 }
 
+/** 누른 [배포] 버튼 메시지. 머지 뒤 버튼을 걷어 내 결과가 보이게 한다 (docs/plans/0017) */
+export interface ClickedMessage {
+  ts: string;
+  blocks?: unknown[];
+}
+
+/** 버튼(actions) 줄을 빼고 결과 한 줄을 붙인다 */
+export function settledBlocks(blocks: unknown[] | undefined, note: string): unknown[] {
+  const kept = (blocks ?? []).filter((b) => (b as { type?: string }).type !== "actions");
+  return [...kept, { type: "context", elements: [{ type: "mrkdwn", text: note }] }];
+}
+
 /** 승인 버튼: PR 머지 → Vercel 프로덕션 배포 확인 */
-export function approveChange(deps: Deps, changeId: number, userId: string): Promise<void> {
+export function approveChange(deps: Deps, changeId: number, userId: string, clicked?: ClickedMessage): Promise<void> {
   const change = deps.store.getChange(changeId);
   if (!change) return Promise.resolve();
   const app = deps.store.getApp(change.app_id)!;
@@ -338,6 +351,10 @@ export function approveChange(deps: Deps, changeId: number, userId: string): Pro
     const { store, github, vercel, notifier } = deps;
     const current = store.getChange(changeId)!;
     if (current.status !== "preview" || !current.pr_number) {
+      if (clicked && (current.status === "merged" || current.status === "closed")) {
+        const note = current.status === "merged" ? "✅ 이미 머지된 PR 이에요" : "🗑️ 닫힌 PR 이에요";
+        await notifier.update(app.slack_channel_id, clicked.ts, note, settledBlocks(clicked.blocks, note)).catch(() => undefined);
+      }
       await notifier.post(app.slack_channel_id, "이미 처리된 요청이에요.", { threadTs: current.slack_thread_ts });
       return;
     }
@@ -362,18 +379,26 @@ export function approveChange(deps: Deps, changeId: number, userId: string): Pro
       outside = pr;
     }
     store.updateChange(changeId, { status: "merged" });
+    const pr = `PR #${current.pr_number}`;
+    // 누른 버튼은 걷어 낸다. 남아 있으면 아무 일도 없었던 것처럼 보인다 (Evan, 2026-12-20)
+    if (clicked) {
+      await notifier
+        .update(app.slack_channel_id, clicked.ts, `${pr} 머지됨`, settledBlocks(clicked.blocks, `✅ <@${userId}> 님이 배포(머지)했어요 · ${pr}`))
+        .catch((err: unknown) => console.error(err));
+    }
     const ts = await notifier.post(
       app.slack_channel_id,
       outside
-        ? `🚀 <@${userId}> PR #${current.pr_number} 은 GitHub 에서 이미 머지돼 있었어요. 배포를 마저 확인할게요…`
-        : `🚀 <@${userId}> 승인 → 머지 완료. 프로덕션 배포 중…`,
+        ? `🚀 <@${userId}> ${pr} 은 GitHub 에서 이미 머지돼 있었어요. 배포를 마저 확인할게요…`
+        : `🚀 <@${userId}> ${pr} 머지 완료. 프로덕션 배포 중…`,
       { threadTs: current.slack_thread_ts },
     );
+    // 결과로 바꿀 때도 누가·어느 PR 인지 남긴다 (바뀐 글은 알림이 다시 가지 않는다)
     if (!app.vercel_project_id) {
       await notifier.update(
         app.slack_channel_id,
         ts,
-        `✅ \`${app.repo}\` 기본 브랜치에 머지했어요. 이 레포의 자동 배포(Cloudflare 등)로 몇 분 안에 반영돼요.${app.production_url ? ` ${app.production_url}` : ""}`,
+        `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 이 레포의 자동 배포(Cloudflare 등)로 몇 분 안에 반영돼요.${app.production_url ? ` ${app.production_url}` : ""}`,
       );
     } else {
       const prod = await vercel.waitForCommit(app.vercel_project_id, sha);
@@ -382,12 +407,13 @@ export function approveChange(deps: Deps, changeId: number, userId: string): Pro
         app.slack_channel_id,
         ts,
         prod?.state === "READY"
-          ? `✅ 프로덕션 배포 완료: ${url}`
-          : `⚠️ 머지는 됐지만 배포 상태가 ${prod?.state ?? "확인 불가"}예요. Vercel 대시보드를 확인해 주세요.`,
+          ? `✅ <@${userId}> ${pr} 머지 · 프로덕션 배포 완료: ${url}`
+          : `⚠️ ${pr} 머지는 됐지만 배포 상태가 ${prod?.state ?? "확인 불가"}예요. Vercel 대시보드를 확인해 주세요.`,
       );
     }
     await releaseTossBundle(deps, app, current, sha);
     await releaseEc2Backend(deps, app, current);
+    await offerAppBuild(deps, app, current);
     if (outside) await noteLeftBehind(deps, app, current, outside);
   });
 }
@@ -411,6 +437,13 @@ async function settleOutsideClose(deps: Deps, app: AppRecord, change: ChangeReco
   );
   if (pr.mergeSha) await releaseTossBundle(deps, app, change, pr.mergeSha);
   await releaseEc2Backend(deps, app, change);
+  await offerAppBuild(deps, app, change);
+}
+
+/** 머지된 PR 이 휴대폰 앱 코드를 바꿨으면 앱 배포(iOS 빌드) 버튼을 띄운다. 실패해도 머지 결과에는 영향 없음 */
+async function offerAppBuild(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<void> {
+  if (!change.pr_number) return;
+  await offerIosBuildAfterMerge(deps, app, change.slack_thread_ts, change.pr_number).catch((err: unknown) => console.error(err));
 }
 
 /** 머지 뒤 같은 브랜치에 올라간 커밋이 있으면 알린다 (그건 main 에 없다) */
