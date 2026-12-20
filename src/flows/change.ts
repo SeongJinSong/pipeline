@@ -12,6 +12,7 @@ import { describeError } from "../util/errors.js";
 import { uploadTossBundle } from "./toss.js";
 import { deployEc2Backend } from "./appbackend.js";
 import { offerIosBuildAfterMerge } from "./iosbuild.js";
+import { offerBackendDeploy } from "./backenddeploy.js";
 import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
 import { announceLoopEnd, reviewEnabled, scheduleReview } from "./review.js";
 
@@ -313,7 +314,8 @@ export function isDeployRequest(text: string): boolean {
 export function offerDeploy(deps: Deps, app: AppRecord, threadTs: string): Promise<boolean> {
   return deps.queue.run(app.slug, async () => {
     const change = deps.store.getOpenChangeByThread(app.id, threadTs);
-    if (!change) {
+    // 열린 작업이 없거나, PR 없이 끝난 작업(코드 변경 없음)뿐이면 이 스레드의 마지막 PR 을 본다 (docs/plans/0020)
+    if (!change || (!change.pr_number && change.status !== "running")) {
       // "머지 됐어?" 처럼 이미 끝난 PR 을 물으면 새 작업을 시작하지 않고 상태만 답한다 (docs/plans/0017)
       const last = deps.store.getLatestChangeByThread(app.id, threadTs);
       if (!last?.pr_number || (last.status !== "merged" && last.status !== "closed")) return false;
@@ -325,7 +327,7 @@ export function offerDeploy(deps: Deps, app: AppRecord, threadTs: string): Promi
           : `🗑️ <${prUrl}|PR #${last.pr_number}> 은 닫혔어요. 다시 하려면 이 스레드에서 \`@파피 …\` 로 요청해 주세요.`,
         { threadTs },
       );
-      if (last.status === "merged") await offerAppBuild(deps, app, last);
+      if (last.status === "merged") await offerNextSteps(deps, app, last);
       return true;
     }
     if (!change.pr_number || change.status === "running") return false;
@@ -457,6 +459,24 @@ async function settleOutsideClose(deps: Deps, app: AppRecord, change: ChangeReco
   await offerAppBuild(deps, app, change);
 }
 
+/**
+ * 머지가 끝난 스레드에서 사람이 바로 누를 수 있는 다음 단계를 띄운다 (docs/plans/0020).
+ * 백엔드가 연결된 앱은 [운영 배포], 연결 안 된 연결 앱은 연결 방법, 앱 코드가 바뀌었으면 앱 빌드 고르기.
+ */
+async function offerNextSteps(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<void> {
+  const threadTs = change.slack_thread_ts;
+  if (app.backend_host === "ec2") {
+    await offerBackendDeploy(deps, app, threadTs).catch((err: unknown) => console.error(err));
+  } else if (app.connected) {
+    await deps.notifier.post(
+      app.slack_channel_id,
+      "🖥 이 앱의 백엔드는 아직 파피 배포 대상이 아니에요. 서버(pipeline-bot)에 `app-" + app.slug + "` 로 돌고 있으면 관리자가 `@파피 백엔드 연결 <포트>` 를 한 번 하면, 그다음부터 여기서 [운영 배포] 버튼으로 올릴 수 있어요.",
+      { threadTs },
+    );
+  }
+  await offerAppBuild(deps, app, change);
+}
+
 /** 머지된 PR 이 휴대폰 앱 코드를 바꿨으면 앱 배포(iOS 빌드) 버튼을 띄운다. 실패해도 머지 결과에는 영향 없음 */
 async function offerAppBuild(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<void> {
   if (!change.pr_number) return;
@@ -568,10 +588,16 @@ export function rejectChange(deps: Deps, changeId: number, userId: string): Prom
   });
 }
 
+/** 사람은 Slack 에서만 일한다: 배포·빌드는 파피 버튼으로 안내하게 한다 (Evan, 2026-12-20, docs/plans/0020) */
+const DEPLOY_GUIDE =
+  "[배포 안내] 이 앱을 쓰는 사람은 Slack 으로만 일한다. 맥·터미널·README 의 수동 배포 절차(rsync, eas build 등)를 사람에게 시키지 마라. " +
+  "배포·빌드가 필요하면 이렇게 안내해라: 웹·백엔드 반영은 이 스레드의 [배포](머지) 버튼, 머지된 main 의 백엔드만 다시 올리기는 `@파피 운영 배포해줘`, " +
+  "휴대폰 앱은 `@파피 앱 빌드해줘` (iOS → TestFlight, Android → Play 내부 테스트). 백엔드가 아직 파피 배포 대상이 아니면 관리자가 `@파피 백엔드 연결 <포트>` 를 한 번 하면 된다.";
+
 function buildPrompt(app: AppRecord, change: ChangeRecord, request: string, continuing: boolean): string {
   const spec = app.spec_json && app.spec_json !== "{}" ? `\n\n[앱 스펙]\n${app.spec_json}` : "";
   const intro = app.connected
-    ? `운영 중인 기존 서비스 "${app.name}" (${app.repo}) 레포다. CLAUDE.md·AGENTS.md 등 레포 규칙을 먼저 읽고 따르고, package.json 의 검사(check/test/build)를 통과시켜라. 머지하면 바로 운영에 배포된다.\n\n`
+    ? `운영 중인 기존 서비스 "${app.name}" (${app.repo}) 레포다. CLAUDE.md·AGENTS.md 등 레포 규칙을 먼저 읽고 따르고, package.json 의 검사(check/test/build)를 통과시켜라. 머지하면 바로 운영에 배포된다.\n\n${DEPLOY_GUIDE}\n\n`
     : "";
   if (continuing) {
     return `${intro}이 브랜치에는 이미 아래 요청에 대한 작업이 있다:\n${change.request}\n\n이어서 다음 추가 요청을 반영해라:\n${request}${spec}`;
