@@ -1,4 +1,5 @@
 import bolt from "@slack/bolt";
+import { blocksToSlackMrkdwn, toSlackMrkdwn } from "../util/mrkdwn.js";
 import type { WebClient } from "@slack/web-api";
 import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChange } from "../flows/change.js";
 import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
@@ -49,11 +50,12 @@ export function parseCallName(text: string, names: string[]): string | null {
 
 export function slackNotifier(client: WebClient): Notifier {
   const postOnce = async (channel: string, text: string, opts: { threadTs?: string; blocks?: unknown[] }) => {
+    // 에이전트가 쓴 **굵게**·[링크](url) 를 Slack 형식으로 (docs/plans/0018)
     const res = await client.chat.postMessage({
       channel,
-      text,
+      text: toSlackMrkdwn(text),
       thread_ts: opts.threadTs,
-      blocks: opts.blocks as never,
+      blocks: blocksToSlackMrkdwn(opts.blocks) as never,
       unfurl_links: false,
     });
     return res.ts!;
@@ -70,7 +72,7 @@ export function slackNotifier(client: WebClient): Notifier {
       }
     },
     async update(channel, ts, text, blocks) {
-      await client.chat.update({ channel, ts, text, blocks: (blocks ?? []) as never });
+      await client.chat.update({ channel, ts, text: toSlackMrkdwn(text), blocks: (blocksToSlackMrkdwn(blocks) ?? []) as never });
     },
     async createChannel(name, purpose) {
       const res = await client.conversations.create({ name, is_private: false });
@@ -558,10 +560,11 @@ export function createSlackApp(
     void cancelConsoleOp(full, String((action as { value?: string }).value), body.user.id).catch(fail("toss-cancel"));
   });
 
-  app.action(ACTION_IOS_BUILD, async ({ ack, body, action, respond }) => {
+  // 대상마다 버튼이 있어 action_id 가 `ios_build_run:<대상>` (docs/plans/0018). 예전 버튼은 `ios_build_run`
+  app.action(new RegExp(`^${ACTION_IOS_BUILD}(:|$)`), async ({ ack, body, action, respond }) => {
     await ack();
     if (!isAllowed(body.user.id)) {
-      await respond({ response_type: "ephemeral", replace_original: false, text: "iOS 빌드는 관리자(SLACK_ALLOWED_USERS)만 시작할 수 있어요." });
+      await respond({ response_type: "ephemeral", replace_original: false, text: "앱 빌드는 관리자(SLACK_ALLOWED_USERS)만 시작할 수 있어요." });
       return;
     }
     void runIosBuild(full, String((action as { value?: string }).value), body.user.id).catch(async (err: unknown) => {

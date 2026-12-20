@@ -1,19 +1,47 @@
 import { randomUUID } from "node:crypto";
 import type { AppRecord } from "../store.js";
 import type { Deps } from "./context.js";
-import { iosBuildBlocks } from "../slack/blocks.js";
+import { iosBuildBlocks, type BuildChoice } from "../slack/blocks.js";
 
 const section = (text: string) => ({ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } });
 
 /**
- * iOS 빌드 → TestFlight (docs/plans/0016).
- * 앱 채널에서 "iOS 빌드해줘" → 버전·최근 커밋을 보여 주고 [빌드] 버튼 → 누르면 앱 레포의
- * `.github/workflows/ios-build.yml` 을 main 에서 workflow_dispatch → 끝날 때까지 지켜보고 스레드에 결과.
+ * 앱 빌드 → 테스트 배포 (docs/plans/0016, 0018).
+ * 앱 채널에서 "iOS 빌드해줘"·"앱 빌드해줘" → 버전·최근 커밋과 고를 수 있는 대상(iOS·Android) 버튼 → 누른 대상의
+ * 앱 레포 워크플로(`.github/workflows/<대상>-build.yml`)를 main 에서 workflow_dispatch → 끝날 때까지 지켜보고 스레드에 결과.
  * 빌드는 Expo 클라우드(EAS)가 하고 토큰은 앱 레포 Secrets(EXPO_TOKEN)에만 있다. 파피는 실행·조회만 한다.
  * 답을 기다리는 요청은 메모리에만 둔다 (봇이 재시작되면 버튼이 만료된다).
  */
 
-export const IOS_WORKFLOW = "ios-build.yml";
+export interface BuildTarget {
+  key: string;
+  workflow: string;
+  label: string;
+  /** 성공했을 때 덧붙일 안내 */
+  done: string;
+  /** 워크플로가 없을 때 안내 */
+  missing: string;
+}
+
+export const BUILD_TARGETS: BuildTarget[] = [
+  {
+    key: "ios",
+    workflow: "ios-build.yml",
+    label: "🍎 iOS → TestFlight",
+    done: "TestFlight 에 제출했어요. 애플 처리에 5~15분쯤 더 걸리고, 그다음 TestFlight 앱에서 업데이트하면 돼요.",
+    missing: "레포에 `ios-build.yml` 이 없어요.",
+  },
+  {
+    key: "android",
+    workflow: "android-build.yml",
+    label: "🤖 Android → Play 내부 테스트",
+    done: "Play Console 내부 테스트에 올렸어요. 몇 분 뒤 테스터 휴대폰의 Play 스토어에서 업데이트하면 돼요.",
+    missing: "레포에 `android-build.yml` 이 아직 없어요. `@파피 안드로이드 빌드 워크플로 만들어줘` 로 추가할 수 있어요 (Play Console 서비스 계정 키를 EAS 에 등록해야 해요).",
+  },
+];
+
+/** 예전 이름 (iOS 워크플로) */
+export const IOS_WORKFLOW = BUILD_TARGETS[0].workflow;
 const TTL_MS = 6 * 60 * 60 * 1000;
 
 interface PendingBuild {
@@ -23,16 +51,19 @@ interface PendingBuild {
   threadTs: string;
   messageTs: string;
   createdAt: number;
+  /** 고를 수 있었던 대상 */
+  keys: string[];
 }
 
 const pending = new Map<string, PendingBuild>();
 
-/** "iOS 빌드해줘", "testflight 올려줘", "아이폰 앱 빌드" 같은 짧은 요청 */
+/** "iOS 빌드해줘", "testflight 올려줘", "안드로이드 빌드", "앱 빌드해줘" 같은 짧은 요청 */
 export function isIosBuildRequest(text: string): boolean {
   const t = text.replace(/\s+/g, " ").trim();
   if (!t || t.length > 40) return false;
   if (/(하지\s*마|말고|취소|어떻게|되나|될까|\?)/.test(t)) return false;
-  const target = /(ios|아이폰|iphone|testflight|테스트\s*플라이트)/i.test(t);
+  if (/앱\s*(빌드|배포)/.test(t)) return true;
+  const target = /(ios|아이폰|iphone|testflight|테스트\s*플라이트|android|aos|안드로이드|플레이\s*스토어)/i.test(t);
   const verb = /(빌드|build|올려|배포|제출)/i.test(t);
   return target && verb;
 }
@@ -51,22 +82,33 @@ function split(repo: string) {
   return { owner, repo: name };
 }
 
-/** 이 앱 레포에 빌드 워크플로가 있는지 */
-async function hasWorkflow(deps: Deps, repo: string): Promise<boolean> {
+async function hasWorkflow(deps: Deps, repo: string, workflow: string): Promise<boolean> {
   try {
-    await deps.github.octokit.repos.getContent({ ...split(repo), path: `.github/workflows/${IOS_WORKFLOW}`, ref: "main" });
+    await deps.github.octokit.repos.getContent({ ...split(repo), path: `.github/workflows/${workflow}`, ref: "main" });
     return true;
   } catch {
     return false;
   }
 }
 
-async function activeRun(deps: Deps, repo: string) {
+async function activeRun(deps: Deps, repo: string, workflow: string) {
   for (const status of ["in_progress", "queued"] as const) {
-    const { data } = await deps.github.octokit.actions.listWorkflowRuns({ ...split(repo), workflow_id: IOS_WORKFLOW, status, per_page: 1 });
+    const { data } = await deps.github.octokit.actions.listWorkflowRuns({ ...split(repo), workflow_id: workflow, status, per_page: 1 });
     if (data.workflow_runs[0]) return data.workflow_runs[0];
   }
   return undefined;
+}
+
+/** 대상마다 고를 수 있는지 (워크플로 있음·빌드 중 아님) */
+async function choicesFor(deps: Deps, repo: string): Promise<Array<BuildChoice & { exists: boolean }>> {
+  return Promise.all(
+    BUILD_TARGETS.map(async (t) => {
+      if (!(await hasWorkflow(deps, repo, t.workflow))) return { key: t.key, label: t.label, available: false, exists: false, note: t.missing };
+      const run = await activeRun(deps, repo, t.workflow).catch(() => undefined);
+      if (run) return { key: t.key, label: t.label, available: false, exists: true, note: `⏳ 이미 빌드 중이에요: ${run.html_url}` };
+      return { key: t.key, label: t.label, available: true, exists: true };
+    }),
+  );
 }
 
 /** main 의 앱 버전(mobile/app.json)과 최근 커밋 3개 */
@@ -83,25 +125,26 @@ async function mainInfo(deps: Deps, repo: string): Promise<{ version?: string; c
   return { version, commits: commits.map((c) => `${c.sha.slice(0, 7)} ${c.commit.message.split("\n")[0].slice(0, 80)}`) };
 }
 
-/** 말로 요청하면 확인 버튼을 띄운다. 처리했으면 true */
+/** 말로 요청하면 고르는 버튼을 띄운다. 처리했으면 true */
 export async function offerIosBuild(deps: Deps, app: AppRecord, threadTs: string, intro?: string): Promise<boolean> {
   const post = (t: string, blocks?: unknown[]) => deps.notifier.post(app.slack_channel_id, t, { threadTs, blocks });
-  if (!(await hasWorkflow(deps, app.repo))) {
-    await post(`이 앱 레포(${app.repo})에는 iOS 빌드 워크플로(\`.github/workflows/${IOS_WORKFLOW}\`)가 없어요. 지금은 빌드할 수 없어요.`);
+  const choices = await choicesFor(deps, app.repo);
+  if (!choices.some((c) => c.exists)) {
+    await post(`이 앱 레포(${app.repo})에는 앱 빌드 워크플로(\`.github/workflows/ios-build.yml\`·\`android-build.yml\`)가 없어요. 지금은 빌드할 수 없어요.`);
     return true;
   }
-  const running = await activeRun(deps, app.repo);
-  if (running) {
-    await post(`⏳ 이미 iOS 빌드가 돌고 있어요. 끝나면 다시 요청해 주세요: ${running.html_url}`);
+  const ready = choices.filter((c) => c.available);
+  if (!ready.length) {
+    await post(`⏳ 고를 수 있는 빌드가 모두 진행 중이에요. 끝나면 다시 요청해 주세요.\n${choices.filter((c) => c.note && c.exists).map((c) => `${c.label}: ${c.note}`).join("\n")}`);
     return true;
   }
   const info = await mainInfo(deps, app.repo);
   const now = Date.now();
   for (const [id, p] of pending) if (now - p.createdAt > TTL_MS) pending.delete(id);
   const id = randomUUID();
-  const blocks = iosBuildBlocks(id, { repo: app.repo, ...info });
-  const messageTs = await post(intro ?? "iOS 빌드를 시작할까요?", intro ? [section(intro), ...blocks] : blocks);
-  pending.set(id, { appId: app.id, repo: app.repo, channel: app.slack_channel_id, threadTs, messageTs, createdAt: now });
+  const blocks = iosBuildBlocks(id, { repo: app.repo, ...info, choices });
+  const messageTs = await post(intro ?? "어떤 앱을 빌드할까요?", intro ? [section(intro), ...blocks] : blocks);
+  pending.set(id, { appId: app.id, repo: app.repo, channel: app.slack_channel_id, threadTs, messageTs, createdAt: now, keys: ready.map((c) => c.key) });
   return true;
 }
 
@@ -109,17 +152,20 @@ export async function offerIosBuild(deps: Deps, app: AppRecord, threadTs: string
 const APP_PATHS = /^(mobile|ios|android)\//;
 
 /**
- * PR 이 머지된 뒤: 이 레포에 iOS 빌드 워크플로가 있고 PR 이 앱 코드를 바꿨으면 [빌드] 버튼을 띄운다 (docs/plans/0017).
+ * PR 이 머지된 뒤: 이 레포에 앱 빌드 워크플로가 있고 PR 이 앱 코드를 바꿨으면 고르는 버튼을 띄운다 (docs/plans/0017).
  * 워크플로가 없거나 바뀐 파일을 못 읽으면 조용히 넘어간다 (머지 알림을 막지 않는다).
  */
 export async function offerIosBuildAfterMerge(deps: Deps, app: AppRecord, threadTs: string, prNumber: number): Promise<boolean> {
   const gh = deps.github.octokit;
-  if (!gh?.pulls || !(await hasWorkflow(deps, app.repo))) return false;
+  if (!gh?.pulls) return false;
+  const exists = await Promise.all(BUILD_TARGETS.map((t) => hasWorkflow(deps, app.repo, t.workflow)));
+  if (!exists.some(Boolean)) return false;
   const files = await gh.paginate(gh.pulls.listFiles, { ...split(app.repo), pull_number: prNumber, per_page: 100 }).catch(() => undefined);
   const touched = files?.filter((f) => APP_PATHS.test(f.filename)).length;
   if (files && !touched) return false;
-  if (await activeRun(deps, app.repo).catch(() => undefined)) {
-    await deps.notifier.post(app.slack_channel_id, "📱 앱 코드도 바뀌었는데, 이미 iOS 빌드가 돌고 있어요. 끝나면 `@파피 iOS 빌드해줘` 로 다시 올려 주세요.", { threadTs });
+  const choices = await choicesFor(deps, app.repo);
+  if (!choices.some((c) => c.available)) {
+    await deps.notifier.post(app.slack_channel_id, "📱 앱 코드도 바뀌었는데, 이미 앱 빌드가 돌고 있어요. 끝나면 `@파피 앱 빌드해줘` 로 다시 올려 주세요.", { threadTs });
     return true;
   }
   return offerIosBuild(
@@ -137,40 +183,56 @@ function take(id: string): PendingBuild | undefined {
   return p;
 }
 
+/** 버튼 값 `<id>:<대상|all>` 을 나눈다. 예전 버튼(값이 id 뿐)은 iOS */
+function parseValue(value: string): { id: string; key: string } {
+  const i = value.lastIndexOf(":");
+  if (i < 0) return { id: value, key: "ios" };
+  return { id: value.slice(0, i), key: value.slice(i + 1) };
+}
+
 /** [취소] */
 export async function cancelIosBuild(deps: Deps, id: string, userId: string): Promise<void> {
   const p = take(id);
   if (!p) return;
-  await deps.notifier.update(p.channel, p.messageTs, `<@${userId}> 님이 iOS 빌드를 취소했어요.`);
+  await deps.notifier.update(p.channel, p.messageTs, `<@${userId}> 님이 앱 빌드를 취소했어요.`);
 }
 
-/** [빌드]: 워크플로 실행 → 실행 찾기 → 끝날 때까지 지켜보고 결과 */
-export async function runIosBuild(deps: Deps, id: string, userId: string, poll: Poll = {}): Promise<void> {
+/** 대상 버튼: 워크플로 실행 → 실행 찾기 → 끝날 때까지 지켜보고 결과. [모두] 면 고를 수 있던 대상을 함께 */
+export async function runIosBuild(deps: Deps, value: string, userId: string, poll: Poll = {}): Promise<void> {
+  const { id, key } = parseValue(value);
   const p = take(id);
   if (!p) throw new Error("이 버튼은 만료됐어요. 다시 요청해 주세요.");
+  const keys = key === "all" ? p.keys : [key];
+  const targets = BUILD_TARGETS.filter((t) => keys.includes(t.key));
+  if (!targets.length) throw new Error("모르는 빌드 대상이에요. 다시 요청해 주세요.");
+  const names = targets.map((t) => t.label).join(", ");
+  await deps.notifier.update(p.channel, p.messageTs, `🏗️ <@${userId}> 님이 빌드를 시작했어요: ${names}. 보통 20~30분 걸려요.`);
+  await Promise.all(targets.map((t) => runTarget(deps, p, t, userId, poll)));
+}
+
+async function runTarget(deps: Deps, p: PendingBuild, t: BuildTarget, userId: string, poll: Poll): Promise<void> {
   const gh = deps.github.octokit;
   const sleep = poll.sleep ?? defaultSleep;
   const interval = poll.intervalMs ?? 60_000;
   const maxWait = poll.maxWaitMs ?? 90 * 60_000;
-  const say = (t: string) => deps.notifier.post(p.channel, t, { threadTs: p.threadTs });
+  const say = (text: string) => deps.notifier.post(p.channel, `${t.label} · ${text}`, { threadTs: p.threadTs });
 
-  if (await activeRun(deps, p.repo)) {
-    await deps.notifier.update(p.channel, p.messageTs, "⏳ 그 사이에 다른 iOS 빌드가 시작됐어요. 끝나면 다시 요청해 주세요.");
+  if (await activeRun(deps, p.repo, t.workflow)) {
+    await say("⏳ 그 사이에 다른 빌드가 시작됐어요. 끝나면 다시 요청해 주세요.");
     return;
   }
   const since = Date.now() - 5_000;
-  await gh.actions.createWorkflowDispatch({ ...split(p.repo), workflow_id: IOS_WORKFLOW, ref: "main", inputs: { requested_by: userId } });
-  await deps.notifier.update(p.channel, p.messageTs, `🏗️ <@${userId}> 님이 iOS 빌드를 시작했어요. 보통 20~30분 걸려요.`);
+  await gh.actions.createWorkflowDispatch({ ...split(p.repo), workflow_id: t.workflow, ref: "main", inputs: { requested_by: userId } });
 
   // 방금 만든 실행 찾기 (생기기까지 몇 초 걸린다)
   let run: { id: number; html_url: string } | undefined;
   for (let i = 0; i < 12 && !run; i++) {
-    const { data } = await gh.actions.listWorkflowRuns({ ...split(p.repo), workflow_id: IOS_WORKFLOW, event: "workflow_dispatch", per_page: 5 });
+    const { data } = await gh.actions.listWorkflowRuns({ ...split(p.repo), workflow_id: t.workflow, event: "workflow_dispatch", per_page: 5 });
     run = data.workflow_runs.find((r) => new Date(r.created_at).getTime() >= since);
     if (!run) await sleep(5_000);
   }
   if (!run) {
-    await say(`실행은 요청했는데 Actions 에서 찾지 못했어요. https://github.com/${p.repo}/actions/workflows/${IOS_WORKFLOW} 에서 확인해 주세요.`);
+    await say(`실행은 요청했는데 Actions 에서 찾지 못했어요. https://github.com/${p.repo}/actions/workflows/${t.workflow} 에서 확인해 주세요.`);
     return;
   }
   await say(`진행 상황: ${run.html_url}`);
@@ -181,12 +243,12 @@ export async function runIosBuild(deps: Deps, id: string, userId: string, poll: 
     const { data: r } = await gh.actions.getWorkflowRun({ ...split(p.repo), run_id: run.id });
     if (r.status !== "completed") continue;
     if (r.conclusion === "success") {
-      await say(`✅ iOS 빌드가 끝나서 TestFlight 에 제출했어요. 애플 처리에 5~15분쯤 더 걸리고, 그다음 TestFlight 앱에서 업데이트하면 돼요. ${r.html_url}`);
+      await say(`✅ 빌드가 끝났어요. ${t.done} ${r.html_url}`);
       return;
     }
     const { data: jobs } = await gh.actions.listJobsForWorkflowRun({ ...split(p.repo), run_id: run.id });
     const step = jobs.jobs.flatMap((j) => j.steps ?? []).find((s) => s.conclusion === "failure")?.name;
-    await say(`❌ iOS 빌드가 실패했어요${step ? ` (단계: ${step})` : ""}. ${r.html_url}`);
+    await say(`❌ 빌드가 실패했어요${step ? ` (단계: ${step})` : ""}. ${r.html_url}`);
     return;
   }
   await say(`⌛ ${Math.round(maxWait / 60_000)}분이 지나도 끝나지 않아 지켜보기를 멈췄어요. ${run.html_url}`);

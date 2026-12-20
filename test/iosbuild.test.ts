@@ -5,7 +5,7 @@ import { cancelIosBuild, isIosBuildRequest, offerIosBuild, offerIosBuildAfterMer
 
 const app = { id: 7, slug: "ohusai", repo: "SeongJinSong/ohusai", slack_channel_id: "C1" } as AppRecord;
 
-function fakeDeps(opts: { files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string } = {}) {
+function fakeDeps(opts: { android?: boolean; files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string } = {}) {
   const posts: Array<{ text: string; threadTs?: string; blocks?: unknown[] }> = [];
   const calls: string[] = [];
   let n = 0;
@@ -26,6 +26,7 @@ function fakeDeps(opts: { files?: string[]; workflow?: boolean; active?: boolean
     repos: {
       async getContent({ path }: { path: string }) {
         if (path.endsWith("ios-build.yml") && opts.workflow === false) throw new Error("404");
+        if (path.endsWith("android-build.yml") && !opts.android) throw new Error("404");
         if (path === "mobile/app.json") return { data: { content: Buffer.from(JSON.stringify({ expo: { version: "1.0.0" } })).toString("base64") } };
         return { data: {} };
       },
@@ -87,17 +88,44 @@ describe("offerIosBuild / runIosBuild", () => {
     expect(a.posts[0].blocks).toBeUndefined();
     const b = fakeDeps({ active: true });
     await offerIosBuild(b.deps, app, "t1");
-    expect(b.posts[0].text).toContain("이미 iOS 빌드");
+    expect(b.posts[0].text).toContain("모두 진행 중");
   });
 
   it("[취소]하면 실행하지 않는다", async () => {
     const { deps, posts, calls } = fakeDeps();
     await offerIosBuild(deps, app, "t1");
     const id = valueOf(posts[0].blocks);
-    await cancelIosBuild(deps, id, "U1");
+    await cancelIosBuild(deps, id.split(":")[0], "U1");
     expect(posts.at(-1)!.text).toContain("취소");
     await expect(runIosBuild(deps, id, "U1", fast)).rejects.toThrow(/만료/);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("빌드 대상 고르기", () => {
+  it("iOS·Android 워크플로가 다 있으면 대상별 버튼과 [모두], [모두]는 둘 다 실행", async () => {
+    const { deps, posts, calls } = fakeDeps({ android: true });
+    await offerIosBuild(deps, app, "t1");
+    const blocks = JSON.stringify(posts[0].blocks);
+    expect(blocks).toContain("ios_build_run:ios");
+    expect(blocks).toContain("ios_build_run:android");
+    expect(blocks).toContain("ios_build_run:all");
+    const id = valueOf(posts[0].blocks).split(":")[0];
+    await runIosBuild(deps, `${id}:all`, "U1", fast);
+    expect(calls.sort()).toEqual(["dispatch main U1", "dispatch main U1"]);
+  });
+
+  it("Android 워크플로가 없으면 iOS 버튼만, 없는 이유를 적는다", async () => {
+    const { deps, posts } = fakeDeps();
+    await offerIosBuild(deps, app, "t1");
+    const blocks = JSON.stringify(posts[0].blocks);
+    expect(blocks).not.toContain("ios_build_run:android");
+    expect(blocks).not.toContain("ios_build_run:all");
+    expect(blocks).toContain("android-build.yml");
+  });
+
+  it("짧은 Android·앱 빌드 요청도 받는다", () => {
+    for (const t of ["안드로이드 빌드해줘", "aos 빌드", "앱 배포해줘", "앱 빌드 해줘"]) expect(isIosBuildRequest(t)).toBe(true);
   });
 });
 
@@ -123,7 +151,7 @@ describe("offerIosBuildAfterMerge", () => {
   it("이미 빌드 중이면 버튼 대신 안내만", async () => {
     const { deps, posts } = fakeDeps({ active: true, files: ["mobile/App.tsx"] });
     await offerIosBuildAfterMerge(deps, app, "t1", 21);
-    expect(posts.at(-1)!.text).toContain("이미 iOS 빌드가 돌고 있어요");
+    expect(posts.at(-1)!.text).toContain("이미 앱 빌드가 돌고 있어요");
     expect(posts.at(-1)!.blocks).toBeUndefined();
   });
 });
