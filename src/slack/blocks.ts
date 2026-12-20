@@ -348,23 +348,51 @@ export function ideaConfirmBlocks(id: string, idea: string, opts: { console: boo
 }
 
 /** iOS 빌드 확인: main 의 버전·최근 커밋을 보여 주고 [빌드]/[취소] */
-export function iosBuildBlocks(id: string, info: { repo: string; version?: string; commits: string[] }): unknown[] {
+/** 앱 빌드 대상 하나 (iOS·Android). src/flows/iosbuild.ts 의 BUILD_TARGETS */
+export interface BuildChoice {
+  key: string;
+  label: string;
+  available: boolean;
+  /** 못 고르는 이유 (워크플로 없음·이미 빌드 중) */
+  note?: string;
+}
+
+/**
+ * 앱 빌드 고르기 카드 (docs/plans/0016, 0018). 고를 수 있는 대상마다 버튼, 둘 이상이면 [모두].
+ * action_id 는 한 actions 블록 안에서 달라야 해서 `ios_build_run:<대상>` 으로 붙인다.
+ */
+export function iosBuildBlocks(id: string, info: { repo: string; version?: string; commits: string[]; choices?: BuildChoice[] }): unknown[] {
+  const choices = info.choices ?? [{ key: "ios", label: "🍎 iOS → TestFlight", available: true }];
+  const ready = choices.filter((c) => c.available);
   const lines = [
-    `*iOS 빌드 → TestFlight* (${info.repo}, main${info.version ? `, 버전 ${info.version}` : ""})`,
+    `*앱 빌드* (${info.repo}, main${info.version ? `, 버전 ${info.version}` : ""})`,
     info.commits.length ? `최근 커밋:\n${info.commits.map((c) => `• \`${c}\``).join("\n")}` : "",
   ].filter(Boolean);
+  const notes = choices.filter((c) => !c.available && c.note).map((c) => `${c.label}: ${c.note}`);
+  const buttons = ready.map((c, i) => ({
+    type: "button",
+    action_id: `${ACTION_IOS_BUILD}:${c.key}`,
+    ...(i === 0 ? { style: "primary" } : {}),
+    text: { type: "plain_text", text: c.label },
+    value: `${id}:${c.key}`,
+  }));
+  if (ready.length > 1) {
+    buttons.push({ type: "button", action_id: `${ACTION_IOS_BUILD}:all`, text: { type: "plain_text", text: "모두 빌드" }, value: `${id}:all` });
+  }
   return [
     section(lines.join("\n")),
     {
       type: "context",
-      elements: [{ type: "mrkdwn", text: "main 에 합쳐진 코드만 빌드해요. TestFlight 까지만 올리고, 앱스토어 정식 출시는 사람이 해요." }],
+      elements: [
+        {
+          type: "mrkdwn",
+          text: ["main 에 합쳐진 코드만 빌드해요. 테스트 배포(TestFlight·Play 내부 테스트)까지만 올리고, 스토어 정식 출시는 사람이 해요.", ...notes].join("\n"),
+        },
+      ],
     },
     {
       type: "actions",
-      elements: [
-        { type: "button", action_id: ACTION_IOS_BUILD, style: "primary", text: { type: "plain_text", text: "🏗️ 빌드" }, value: id },
-        { type: "button", action_id: ACTION_IOS_BUILD_CANCEL, text: { type: "plain_text", text: "취소" }, value: id },
-      ],
+      elements: [...buttons, { type: "button", action_id: ACTION_IOS_BUILD_CANCEL, text: { type: "plain_text", text: "취소" }, value: id }],
     },
   ];
 }
