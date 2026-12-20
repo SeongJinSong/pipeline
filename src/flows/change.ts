@@ -313,7 +313,22 @@ export function isDeployRequest(text: string): boolean {
 export function offerDeploy(deps: Deps, app: AppRecord, threadTs: string): Promise<boolean> {
   return deps.queue.run(app.slug, async () => {
     const change = deps.store.getOpenChangeByThread(app.id, threadTs);
-    if (!change?.pr_number || change.status === "running") return false;
+    if (!change) {
+      // "머지 됐어?" 처럼 이미 끝난 PR 을 물으면 새 작업을 시작하지 않고 상태만 답한다 (docs/plans/0017)
+      const last = deps.store.getLatestChangeByThread(app.id, threadTs);
+      if (!last?.pr_number || (last.status !== "merged" && last.status !== "closed")) return false;
+      const prUrl = `https://github.com/${app.repo}/pull/${last.pr_number}`;
+      await deps.notifier.post(
+        app.slack_channel_id,
+        last.status === "merged"
+          ? `✅ <${prUrl}|PR #${last.pr_number}> 은 이미 main 에 머지됐어요. 더 고칠 게 있으면 이 스레드에서 \`@파피 …\` 로 말해 주세요.`
+          : `🗑️ <${prUrl}|PR #${last.pr_number}> 은 닫혔어요. 다시 하려면 이 스레드에서 \`@파피 …\` 로 요청해 주세요.`,
+        { threadTs },
+      );
+      if (last.status === "merged") await offerAppBuild(deps, app, last);
+      return true;
+    }
+    if (!change.pr_number || change.status === "running") return false;
     const pr = await deps.github.getPr(app.repo, change.pr_number).catch(() => undefined);
     if (pr?.state === "closed") {
       await settleOutsideClose(deps, app, change, pr);
@@ -322,7 +337,7 @@ export function offerDeploy(deps: Deps, app: AppRecord, threadTs: string): Promi
     }
     if (change.status !== "preview") return false;
     const prUrl = `https://github.com/${app.repo}/pull/${change.pr_number}`;
-    await deps.notifier.post(app.slack_channel_id, `PR #${change.pr_number} 배포 버튼이에요.`, {
+    await deps.notifier.post(app.slack_channel_id, `PR #${change.pr_number} 은 아직 머지 전이에요. 배포하려면 아래 [배포] 를 눌러 주세요.`, {
       threadTs,
       blocks: deployOfferBlocks({ change, prUrl, previewUrl: change.preview_url }),
     });

@@ -449,6 +449,15 @@ describe("요구사항 → PR → 승인 흐름", () => {
     expect(last.threadTs).toBe("T3");
     expect(JSON.stringify(last.blocks)).toContain("change_approve");
     expect(gh.prs[0].state).toBe("open"); // 말만으로 머지하지 않음
+
+    // 머지된 뒤 "머지 되었어?" 는 새 작업을 시작하지 않고 상태만 답한다
+    expect(isDeployRequest("머지 되었어?")).toBe(true);
+    const change = deps.store.getOpenChangeByThread(app.id, "T3")!;
+    await approveChange(deps, change.id, "U1");
+    const before = agentCalls.length;
+    expect(await offerDeploy(deps, ready, "T3")).toBe(true);
+    expect(agentCalls).toHaveLength(before);
+    expect(posts.at(-1)!.text).toMatch(/PR #\d+> 은 이미 main 에 머지됐어요/);
   });
 
   it("에이전트가 찍은 화면은 작업이 끝나면 스레드에 올린다", async () => {
