@@ -413,7 +413,9 @@ export function approveChange(deps: Deps, changeId: number, userId: string, clic
       await notifier.update(
         app.slack_channel_id,
         ts,
-        `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 이 레포의 자동 배포(Cloudflare 등)로 몇 분 안에 반영돼요.${app.production_url ? ` ${app.production_url}` : ""}`,
+        app.backend_host === "ec2"
+          ? `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 백엔드는 이어서 운영 서버에 올릴게요.`
+          : `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 이 레포의 자동 배포(Cloudflare 등)로 몇 분 안에 반영돼요.${app.production_url ? ` ${app.production_url}` : ""}`,
       );
     } else {
       const prod = await vercel.waitForCommit(app.vercel_project_id, sha);

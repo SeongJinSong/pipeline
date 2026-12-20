@@ -14,6 +14,8 @@ export const ACTION_IDEA_DECLINE = "idea_decline";
 export const ACTION_TOSS_CANCEL = "toss_console_cancel";
 export const ACTION_IOS_BUILD = "ios_build_run";
 export const ACTION_IOS_BUILD_CANCEL = "ios_build_cancel";
+export const ACTION_BACKEND_DEPLOY = "backend_deploy_run";
+export const ACTION_BACKEND_DEPLOY_CANCEL = "backend_deploy_cancel";
 
 const section = (text: string) => ({
   type: "section",
@@ -393,6 +395,41 @@ export function iosBuildBlocks(id: string, info: { repo: string; version?: strin
     {
       type: "actions",
       elements: [...buttons, { type: "button", action_id: ACTION_IOS_BUILD_CANCEL, text: { type: "plain_text", text: "취소" }, value: id }],
+    },
+  ];
+}
+
+/** 백엔드 운영 배포 확인 카드 (docs/plans/0019) */
+export function backendDeployBlocks(id: string, info: { repo: string; slug: string; port: number; commits: string[] }): unknown[] {
+  return [
+    section(
+      [
+        `*백엔드 운영 배포* (${info.repo} main → 서버 \`app-${info.slug}\`, 포트 ${info.port})`,
+        `최근 커밋:\n${info.commits.map((c) => `• \`${c}\``).join("\n")}`,
+      ].join("\n"),
+    ),
+    {
+      type: "context",
+      elements: [{ type: "mrkdwn", text: "마이그레이션 → 재시작 → /health 확인. 실패하면 이전 버전으로 되돌려요 (DB 마이그레이션은 되돌리지 않아요)." }],
+    },
+    {
+      type: "actions",
+      elements: [
+        {
+          type: "button",
+          action_id: ACTION_BACKEND_DEPLOY,
+          style: "primary",
+          text: { type: "plain_text", text: "🖥 운영 배포" },
+          value: id,
+          confirm: {
+            title: { type: "plain_text", text: "운영에 배포할까요?" },
+            text: { type: "mrkdwn", text: "main 의 backend/ 가 바로 운영 서버에 올라가요." },
+            confirm: { type: "plain_text", text: "배포" },
+            deny: { type: "plain_text", text: "취소" },
+          },
+        },
+        { type: "button", action_id: ACTION_BACKEND_DEPLOY_CANCEL, text: { type: "plain_text", text: "취소" }, value: id },
+      ],
     },
   ];
 }

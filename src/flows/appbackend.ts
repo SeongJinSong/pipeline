@@ -13,8 +13,8 @@ import { exec as realExec } from "../util/exec.js";
 
 export type Exec = typeof realExec;
 
-export const backendPort = (config: Pick<Config, "APPS_PORT_BASE">, app: Pick<AppRecord, "id">) =>
-  config.APPS_PORT_BASE + app.id;
+export const backendPort = (config: Pick<Config, "APPS_PORT_BASE">, app: Pick<AppRecord, "id"> & { backend_port?: number | null }) =>
+  app.backend_port ?? config.APPS_PORT_BASE + app.id;
 
 /** dir: 앱 레포를 받은 폴더. Slack 에 남길 한 줄을 돌려준다 (배포할 게 없으면 null). */
 export async function deployEc2Backend(
