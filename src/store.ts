@@ -275,10 +275,10 @@ export class Store {
       .get(appId, threadTs) as ChangeRecord | undefined;
   }
 
-  /** 스레드의 가장 최근 작업 (머지·닫힘 포함) */
+  /** 스레드에서 PR 까지 간 가장 최근 작업 (머지·닫힘 포함) */
   getLatestChangeByThread(appId: number, threadTs: string): ChangeRecord | undefined {
     return this.db
-      .prepare(`SELECT * FROM changes WHERE app_id = ? AND slack_thread_ts = ? ORDER BY id DESC LIMIT 1`)
+      .prepare(`SELECT * FROM changes WHERE app_id = ? AND slack_thread_ts = ? AND pr_number IS NOT NULL ORDER BY id DESC LIMIT 1`)
       .get(appId, threadTs) as ChangeRecord | undefined;
   }
 

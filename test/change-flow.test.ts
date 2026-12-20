@@ -458,6 +458,14 @@ describe("요구사항 → PR → 승인 흐름", () => {
     expect(await offerDeploy(deps, ready, "T3")).toBe(true);
     expect(agentCalls).toHaveLength(before);
     expect(posts.at(-1)!.text).toMatch(/PR #\d+> 은 이미 main 에 머지됐어요/);
+
+    // 그 사이 PR 없이 끝난 작업(코드 변경 없음)이 있어도 마지막 PR 상태로 답한다
+    const junk = deps.store.createChange({ app_id: app.id, slack_thread_ts: "T3", requested_by: "U1", request: "머지 되었어?", branch: "x" });
+    deps.store.updateChange(junk.id, { status: "failed" });
+    const n = posts.length;
+    expect(await offerDeploy(deps, ready, "T3")).toBe(true);
+    expect(agentCalls).toHaveLength(before);
+    expect(posts.slice(n).some((p) => /이미 main 에 머지됐어요/.test(p.text))).toBe(true);
   });
 
   it("에이전트가 찍은 화면은 작업이 끝나면 스레드에 올린다", async () => {
