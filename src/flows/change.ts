@@ -13,6 +13,7 @@ import { uploadTossBundle } from "./toss.js";
 import { deployEc2Backend } from "./appbackend.js";
 import { offerIosBuildAfterMerge } from "./iosbuild.js";
 import { offerBackendDeploy } from "./backenddeploy.js";
+import { watchAppPreview } from "./apppreview.js";
 import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
 import { announceLoopEnd, reviewEnabled, scheduleReview } from "./review.js";
 
@@ -258,6 +259,9 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
     if (toss) await notifier.post(channel, toss, { threadTs });
     // 리비가 리뷰할 때 이 스크린샷도 보게, 리뷰 예약 전에 올린다
     await postShots(deps, channel, threadTs, shots);
+
+    // 휴대폰 앱이면 EAS Update 미리보기(앱 레포 preview.yml)가 끝나는 대로 QR 을 스레드에 (docs/plans/0021)
+    void watchAppPreview(deps, app, { prNumber, sha, threadTs }).catch((err: unknown) => console.error("[app-preview]", err));
 
     // 리뷰어가 같은 스레드에서 이 push 를 리뷰한다 (작업 줄 뒤에 세우고 기다리지 않는다)
     if (reviewEnabled(deps)) {
