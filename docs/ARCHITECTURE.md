@@ -29,7 +29,7 @@ Slack (mujuhoney)
   │                            - sdk: Claude Agent SDK + API 키 (상시 서버용)
   │    github.ts             레포 생성, clone/push, PR, 머지, Actions 변수·시크릿
   │    vercel.ts             프로젝트 생성(GitHub 연동), 환경변수, 배포 상태 대기
-  ├─ src/flows/iosbuild.ts   앱 채널 "iOS 빌드해줘" → [빌드] → 앱 레포 ios-build.yml 실행(EAS → TestFlight) → 결과 알림 (0016)
+  ├─ src/flows/iosbuild.ts   앱 채널 "iOS 빌드해줘" 또는 앱 코드가 바뀐 PR 머지 뒤 → [빌드] → 앱 레포 ios-build.yml 실행(EAS → TestFlight) → 결과 알림 (0016, 0017)
   ├─ src/flows/design.ts     (선택) 디피 페르소나: 스토리 → 상세페이지 초안 이미지·문구 (src/design/detailpage.ts, docs/DESIGNER.md)
   ├─ src/flows/review.ts     (선택) 리뷰어 페르소나: push 마다 Codex 리뷰 → 파피 반영 왕복 (docs/REVIEWER.md)
   ├─ src/integrations/codex.ts  `codex exec --sandbox read-only` + JSON 스키마 판정
@@ -79,7 +79,7 @@ infra/bootstrap/             AWS 1회 설정: GitHub OIDC, 배포 역할, tfstat
 | AWS 백엔드 (lambda) | main 에 backend/·infra/ 변경 머지 | 앱 레포의 GitHub Actions (OIDC) |
 | 앱인토스 테스트 번들 | PR 커밋마다 (`apps-in-toss.config.*` 있는 레포) | 봇 서버가 `build:ait` → `ait deploy`(키) 또는 콘솔 MCP |
 | 앱인토스 main 번들 | [배포] 머지 후 | 봇 서버. 출시하기는 콘솔에서 사람 |
-| iOS 앱 (TestFlight) | 앱 채널 "iOS 빌드해줘" → [빌드] | 앱 레포 GitHub Actions `ios-build.yml` → EAS 클라우드 빌드·제출 (0016) |
+| iOS 앱 (TestFlight) | 앱 채널 "iOS 빌드해줘" 또는 mobile/ 을 바꾼 PR 머지 뒤 뜨는 [빌드] | 앱 레포 GitHub Actions `ios-build.yml` → EAS 클라우드 빌드·제출 (0016) |
 | 앱인토스 콘솔 작업 | Slack `@파피 콘솔 …` | 봇 서버 `claude -p` + 콘솔 MCP (조회 바로, 바뀌는 작업은 [실행] 후) |
 
 AWS 자격증명은 파피(pipeline 봇)에 두지 않습니다. 봇은 앱 레포에 역할 ARN 같은 **변수**만 넣고, 실제 AWS 접근은 GitHub Actions가 OIDC로 짧게 받아서 합니다.

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Deps, Notifier } from "../src/flows/context.js";
 import type { AppRecord } from "../src/store.js";
-import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../src/flows/iosbuild.js";
+import { cancelIosBuild, isIosBuildRequest, offerIosBuild, offerIosBuildAfterMerge, runIosBuild } from "../src/flows/iosbuild.js";
 
 const app = { id: 7, slug: "ohusai", repo: "SeongJinSong/ohusai", slack_channel_id: "C1" } as AppRecord;
 
-function fakeDeps(opts: { workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string } = {}) {
+function fakeDeps(opts: { files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string } = {}) {
   const posts: Array<{ text: string; threadTs?: string; blocks?: unknown[] }> = [];
   const calls: string[] = [];
   let n = 0;
@@ -19,6 +19,10 @@ function fakeDeps(opts: { workflow?: boolean; active?: boolean; runs?: Array<{ s
   let dispatched = false;
   const runs = [...(opts.runs ?? [{ status: "completed", conclusion: "success" }])];
   const octokit = {
+    async paginate(fn: (a: unknown) => Promise<{ data: unknown[] }>, a: unknown) { return (await fn(a)).data; },
+    pulls: {
+      async listFiles() { return { data: (opts.files ?? []).map((filename) => ({ filename })) }; },
+    },
     repos: {
       async getContent({ path }: { path: string }) {
         if (path.endsWith("ios-build.yml") && opts.workflow === false) throw new Error("404");
@@ -94,5 +98,32 @@ describe("offerIosBuild / runIosBuild", () => {
     expect(posts.at(-1)!.text).toContain("취소");
     await expect(runIosBuild(deps, id, "U1", fast)).rejects.toThrow(/만료/);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("offerIosBuildAfterMerge", () => {
+  it("머지된 PR 이 앱 코드를 바꿨으면 앱 배포(빌드) 버튼을 띄운다", async () => {
+    const { deps, posts } = fakeDeps({ files: ["mobile/src/Calendar.tsx", "backend/src/app.mjs"] });
+    expect(await offerIosBuildAfterMerge(deps, app, "t1", 21)).toBe(true);
+    expect(posts[0].text).toContain("PR #21");
+    expect(posts[0].text).toContain("앱도 배포할까요");
+    expect(posts[0].threadTs).toBe("t1");
+    expect(JSON.stringify(posts[0].blocks)).toContain("ios_build_run");
+  });
+
+  it("백엔드·문서만 바뀌었거나 워크플로가 없으면 아무 말도 안 한다", async () => {
+    const a = fakeDeps({ files: ["backend/src/app.mjs", "docs/plans/x.md"] });
+    expect(await offerIosBuildAfterMerge(a.deps, app, "t1", 21)).toBe(false);
+    expect(a.posts).toEqual([]);
+    const b = fakeDeps({ workflow: false, files: ["mobile/App.tsx"] });
+    expect(await offerIosBuildAfterMerge(b.deps, app, "t1", 21)).toBe(false);
+    expect(b.posts).toEqual([]);
+  });
+
+  it("이미 빌드 중이면 버튼 대신 안내만", async () => {
+    const { deps, posts } = fakeDeps({ active: true, files: ["mobile/App.tsx"] });
+    await offerIosBuildAfterMerge(deps, app, "t1", 21);
+    expect(posts.at(-1)!.text).toContain("이미 iOS 빌드가 돌고 있어요");
+    expect(posts.at(-1)!.blocks).toBeUndefined();
   });
 });

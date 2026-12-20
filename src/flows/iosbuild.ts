@@ -3,6 +3,8 @@ import type { AppRecord } from "../store.js";
 import type { Deps } from "./context.js";
 import { iosBuildBlocks } from "../slack/blocks.js";
 
+const section = (text: string) => ({ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } });
+
 /**
  * iOS 빌드 → TestFlight (docs/plans/0016).
  * 앱 채널에서 "iOS 빌드해줘" → 버전·최근 커밋을 보여 주고 [빌드] 버튼 → 누르면 앱 레포의
@@ -82,7 +84,7 @@ async function mainInfo(deps: Deps, repo: string): Promise<{ version?: string; c
 }
 
 /** 말로 요청하면 확인 버튼을 띄운다. 처리했으면 true */
-export async function offerIosBuild(deps: Deps, app: AppRecord, threadTs: string): Promise<boolean> {
+export async function offerIosBuild(deps: Deps, app: AppRecord, threadTs: string, intro?: string): Promise<boolean> {
   const post = (t: string, blocks?: unknown[]) => deps.notifier.post(app.slack_channel_id, t, { threadTs, blocks });
   if (!(await hasWorkflow(deps, app.repo))) {
     await post(`이 앱 레포(${app.repo})에는 iOS 빌드 워크플로(\`.github/workflows/${IOS_WORKFLOW}\`)가 없어요. 지금은 빌드할 수 없어요.`);
@@ -97,9 +99,35 @@ export async function offerIosBuild(deps: Deps, app: AppRecord, threadTs: string
   const now = Date.now();
   for (const [id, p] of pending) if (now - p.createdAt > TTL_MS) pending.delete(id);
   const id = randomUUID();
-  const messageTs = await post("iOS 빌드를 시작할까요?", iosBuildBlocks(id, { repo: app.repo, ...info }));
+  const blocks = iosBuildBlocks(id, { repo: app.repo, ...info });
+  const messageTs = await post(intro ?? "iOS 빌드를 시작할까요?", intro ? [section(intro), ...blocks] : blocks);
   pending.set(id, { appId: app.id, repo: app.repo, channel: app.slack_channel_id, threadTs, messageTs, createdAt: now });
   return true;
+}
+
+/** 앱(모바일) 코드가 바뀌었다고 볼 경로. 백엔드·문서만 바뀐 PR 은 앱을 다시 빌드할 필요가 없다 */
+const APP_PATHS = /^(mobile|ios|android)\//;
+
+/**
+ * PR 이 머지된 뒤: 이 레포에 iOS 빌드 워크플로가 있고 PR 이 앱 코드를 바꿨으면 [빌드] 버튼을 띄운다 (docs/plans/0017).
+ * 워크플로가 없거나 바뀐 파일을 못 읽으면 조용히 넘어간다 (머지 알림을 막지 않는다).
+ */
+export async function offerIosBuildAfterMerge(deps: Deps, app: AppRecord, threadTs: string, prNumber: number): Promise<boolean> {
+  const gh = deps.github.octokit;
+  if (!gh?.pulls || !(await hasWorkflow(deps, app.repo))) return false;
+  const files = await gh.paginate(gh.pulls.listFiles, { ...split(app.repo), pull_number: prNumber, per_page: 100 }).catch(() => undefined);
+  const touched = files?.filter((f) => APP_PATHS.test(f.filename)).length;
+  if (files && !touched) return false;
+  if (await activeRun(deps, app.repo).catch(() => undefined)) {
+    await deps.notifier.post(app.slack_channel_id, "📱 앱 코드도 바뀌었는데, 이미 iOS 빌드가 돌고 있어요. 끝나면 `@파피 iOS 빌드해줘` 로 다시 올려 주세요.", { threadTs });
+    return true;
+  }
+  return offerIosBuild(
+    deps,
+    app,
+    threadTs,
+    `📱 PR #${prNumber} 에 앱 코드 변경${touched ? `(${touched}개 파일)` : ""}이 있어요. 서버·웹은 머지로 반영되지만 휴대폰 앱은 새로 빌드해야 바뀌어요. 앱도 배포할까요?`,
+  );
 }
 
 function take(id: string): PendingBuild | undefined {
