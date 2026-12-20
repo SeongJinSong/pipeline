@@ -14,6 +14,9 @@ export const ACTION_IDEA_DECLINE = "idea_decline";
 export const ACTION_TOSS_CANCEL = "toss_console_cancel";
 export const ACTION_IOS_BUILD = "ios_build_run";
 export const ACTION_IOS_BUILD_CANCEL = "ios_build_cancel";
+export const ACTION_APP_SETUP = "app_setup_run";
+export const ACTION_APP_SETUP_CANCEL = "app_setup_cancel";
+export const ACTION_FIRST_IOS_DONE = "first_ios_done";
 export const ACTION_BACKEND_DEPLOY = "backend_deploy_run";
 export const ACTION_BACKEND_DEPLOY_CANCEL = "backend_deploy_cancel";
 
@@ -398,6 +401,66 @@ export function iosBuildBlocks(id: string, info: { repo: string; version?: strin
     },
   ];
 }
+
+/** 앱 출시 준비 카드 (docs/plans/0022). 값에 앱 id 와 대상만 있어 봇이 재시작돼도 눌린다 */
+export function appSetupBlocks(
+  appId: number,
+  info: { repo: string; name: string; expo: string; bundleId?: string; packageName?: string; targets: Array<{ key: "ios" | "android"; blocked?: string }> },
+): unknown[] {
+  const names = { ios: "🍎 iOS", android: "🤖 안드로이드" };
+  const ready = info.targets.filter((t) => !t.blocked);
+  const keys = [...ready.map((t) => ({ key: t.key as string, text: names[t.key] })), ...(ready.length > 1 ? [{ key: "all", text: "모두" }] : [])];
+  const blocked = info.targets.filter((t) => t.blocked).map((t) => `⚠️ ${names[t.key]}: ${t.blocked}`);
+  return [
+    section(
+      [
+        `*앱 출시 준비* (${info.repo})`,
+        `• 앱 이름: ${info.name}`,
+        `• iOS 번들 ID: ${info.bundleId ? `\`${info.bundleId}\`` : "없음"}`,
+        `• 안드로이드 패키지: ${info.packageName ? `\`${info.packageName}\`` : "없음"}`,
+        `• Expo 프로젝트: \`${info.expo}\``,
+      ].join("\n"),
+    ),
+    {
+      type: "context",
+      elements: [
+        {
+          type: "mrkdwn",
+          text: ["번들 ID 와 패키지 이름은 스토어에 한 번 올리면 바꿀 수 없어요. 누르면 레포 Secrets 에 키를 넣고 Expo 프로젝트와 설정 PR 을 만들어요.", ...blocked].join("\n"),
+        },
+      ],
+    },
+    {
+      type: "actions",
+      elements: [
+        ...keys.map((k, i) => ({
+          type: "button",
+          action_id: `${ACTION_APP_SETUP}:${k.key}`,
+          ...(i === 0 ? { style: "primary" } : {}),
+          text: { type: "plain_text", text: `${k.text} 준비 시작` },
+          value: `${appId}:${k.key}`,
+        })),
+        { type: "button", action_id: ACTION_APP_SETUP_CANCEL, text: { type: "plain_text", text: "취소" }, value: String(appId) },
+      ],
+    },
+  ];
+}
+
+/** 첫 iOS 빌드 안내와 [완료] (docs/plans/0022) */
+export function firstIosBuildBlocks(appId: number, command: string): unknown[] {
+  return [
+    section(
+      `*첫 iOS 빌드는 맥에서 한 번* 실행해 주세요. 애플 로그인을 물으면 이 앱을 낼 개발자 계정으로 로그인해요. 인증서와 제출 키는 EAS 에 저장되고, App Store Connect 앱도 이때 만들어져요.\n\`\`\`${command}\`\`\``,
+    ),
+    { type: "context", elements: [{ type: "mrkdwn", text: "TestFlight 제출까지 끝나면 [완료] 를 눌러 주세요. 다음 빌드부터는 Slack 버튼으로 돼요." }] },
+    {
+      type: "actions",
+      elements: [{ type: "button", action_id: ACTION_FIRST_IOS_DONE, style: "primary", text: { type: "plain_text", text: "완료" }, value: String(appId) }],
+    },
+  ];
+}
+
+export const settledNote = (text: string): unknown[] => [section(text)];
 
 /** 백엔드 운영 배포 확인 카드 (docs/plans/0019) */
 export function backendDeployBlocks(id: string, info: { repo: string; slug: string; port: number; commits: string[] }): unknown[] {

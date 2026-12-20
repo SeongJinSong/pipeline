@@ -30,6 +30,7 @@ Slack (mujuhoney)
   │    github.ts             레포 생성, clone/push, PR, 머지, Actions 변수·시크릿
   │    vercel.ts             프로젝트 생성(GitHub 연동), 환경변수, 배포 상태 대기
   ├─ src/flows/iosbuild.ts   앱 채널 "iOS/안드로이드/앱 빌드해줘" 또는 앱 코드가 바뀐 PR 머지 뒤 → 대상 고르기 [iOS]/[Android]/[모두] → 앱 레포 <대상>-build.yml 실행(EAS → TestFlight·Play 내부 테스트) → 결과 알림 (0016~0018)
+  ├─ src/flows/appsetup.ts  "앱 출시 준비해줘" → 앱 레포 Secrets·Expo 프로젝트(integrations/expo.ts)·설정 PR → 첫 iOS 빌드 안내·[완료] (0022)
   ├─ src/flows/design.ts     (선택) 디피 페르소나: 스토리 → 상세페이지 초안 이미지·문구 (src/design/detailpage.ts, docs/DESIGNER.md)
   ├─ src/flows/review.ts     (선택) 리뷰어 페르소나: push 마다 Codex 리뷰 → 파피 반영 왕복 (docs/REVIEWER.md)
   ├─ src/integrations/codex.ts  `codex exec --sandbox read-only` + JSON 스키마 판정

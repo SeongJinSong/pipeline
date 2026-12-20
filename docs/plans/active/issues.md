@@ -23,6 +23,7 @@ date: 2026-11-28
 | #39 | 파피가 Slack 에 붙인 이미지(스크린샷)를 읽기 | bot | 🟡 | 0010 PR, 병합 후 update.sh |
 | #45 | 디피: 스토리로 스마트스토어 상세페이지 초안 만들기 (①) | bot | 🟡 | 0013 PR, 병합 후 디피 토큰 2개 .env + update.sh |
 | #64 | Slack 글 형식(굵게) 맞추기, 앱 빌드 대상 iOS·Android 고르기 | bot | 🟡 | 0018 PR |
+| #72 | 휴대폰 앱 출시 준비(iOS·안드로이드)를 Slack 에서 | bot | 🔴 | 0022 PR, 병합 후 EXPO_TOKEN·구글 키 .env + update.sh |
 | #70 | 휴대폰 앱 PR 미리보기 링크를 Slack 으로 | bot | 🟡 | 0021 PR |
 | #23 | 파피가 만드는 새 앱의 이슈·보드 설정을 earnandrich 방식에 맞추기 | bot | 🟡 | 0005 PR |
 
