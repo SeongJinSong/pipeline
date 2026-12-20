@@ -186,12 +186,15 @@ export async function runAppSetup(deps: Deps, value: string, userId: string, at:
 export async function postFirstIosBuild(deps: Deps, app: AppRecord, threadTs: string): Promise<void> {
   await deps.notifier.post(app.slack_channel_id, "첫 iOS 빌드는 맥에서 한 번 실행해야 해요.", {
     threadTs,
-    blocks: firstIosBuildBlocks(app.id, firstIosCommand(app.repo)),
+    blocks: firstIosBuildBlocks(app.id, firstIosCommands(app.repo)),
   });
 }
 
-export const firstIosCommand = (repo: string) =>
-  `cd "$(mktemp -d)" && git clone --depth 1 https://github.com/${repo}.git app && cd app/mobile && npm ci && npx eas-cli@latest build -p ios --profile production --auto-submit`;
+/** 준비와 빌드를 나눈다. 한 줄로 길면 화면에서 `--pr…` 처럼 줄여 보인 것이 그대로 복사된 듯하다 (Evan, 2026-12-20) */
+export const firstIosCommands = (repo: string): string[] => [
+  ['cd "$(mktemp -d)" &&', `git clone --depth 1 https://github.com/${repo}.git app &&`, "cd app/mobile && npm ci"].join("\n"),
+  "npx eas-cli@latest build -p ios --profile production --auto-submit",
+];
 
 /** [완료]: 맥에서 한 첫 제출에서 앱 번호(ascAppId)를 찾아 PR 로. 아직 없으면 버튼을 그대로 둔다 */
 export async function finishFirstIosBuild(deps: Deps, value: string, userId: string, at: Clicked, expo?: ExpoApi): Promise<void> {

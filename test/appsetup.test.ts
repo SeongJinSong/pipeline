@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Deps, Notifier } from "../src/flows/context.js";
-import { applySetup, finishFirstIosBuild, hide, isAppSetupRequest, offerAppSetup, runAppSetup } from "../src/flows/appsetup.js";
+import { applySetup, finishFirstIosBuild, firstIosCommands, hide, isAppSetupRequest, offerAppSetup, runAppSetup } from "../src/flows/appsetup.js";
 import { offerIosBuildAfterMerge, PLAY_SUBMIT_STEP, runIosBuild } from "../src/flows/iosbuild.js";
 import { agentEnv } from "../src/integrations/agent.js";
 import { ExpoClient } from "../src/integrations/expo.js";
@@ -171,6 +171,18 @@ describe("앱 출시 준비", () => {
     await offerIosBuildAfterMerge(b.deps, b.app, "T1", 41);
     expect(b.all()).toContain("ios_build_run:ios");
     expect([...a.calls, ...b.calls]).toEqual([]);
+  });
+
+  it("첫 iOS 빌드 명령은 줄여 보이지 않게 짧은 줄로, 준비와 빌드를 나눠 보여 준다", async () => {
+    const t = await setup();
+    await offerIosBuildAfterMerge(t.deps, t.app, "T1", 41);
+    const texts = (t.posts[0].blocks as Array<{ text?: { text: string } }>).map((b) => b.text?.text ?? "");
+    const [prepare, build] = firstIosCommands("me/pogni");
+    expect(texts.filter((x) => x.includes("```"))).toHaveLength(2);
+    expect(texts.some((x) => x.includes(`\`\`\`${prepare}\`\`\``))).toBe(true);
+    expect(texts.some((x) => x.includes(`\`\`\`${build}\`\`\``))).toBe(true);
+    for (const line of [prepare, build].join("\n").split("\n")) expect(line.length).toBeLessThanOrEqual(80);
+    await exec("bash", ["-n", "-c", prepare]);
   });
 
   it("13 오류 글과 로그에 비밀값이 없다", async () => {
