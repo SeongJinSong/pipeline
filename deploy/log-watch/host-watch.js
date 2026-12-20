@@ -2,7 +2,7 @@
 // host-watch: 서버 자체 상태 감시 (log-watch.js가 불러 씀)
 //  - SSH: 로그인 성공은 매번 알림(SSH_TRUSTED_IPS 제외), 같은 IP의 실패가 10분에 SSH_FAIL_THRESHOLD회 넘으면 알림
 //  - 서비스: WATCH_UNITS의 systemd 유닛이 멈추거나 재시작하면 알림, 복구되면 알림
-//  - 자원: 디스크 사용률 DISK_ALERT_PCT% 이상, 남은 메모리 MEM_ALERT_PCT% 이하이면 알림
+//  - 자원: 디스크 사용률 DISK_ALERT_PCT% 이상, 남은 메모리 MEM_ALERT_PCT% 이하, 스왑 사용률 SWAP_ALERT_PCT% 이상이면 알림
 // 필요 권한: journal 읽기(systemd-journal 그룹), systemctl show(일반 사용자 가능)
 
 const fs = require('fs');
@@ -26,6 +26,7 @@ function start({ slack, server }) {
     diskPaths: (process.env.DISK_PATHS || '/').split(/[\s,]+/).filter(Boolean),
     diskPct: num(process.env.DISK_ALERT_PCT, 85),
     memPct: num(process.env.MEM_ALERT_PCT, 10),
+    swapPct: num(process.env.SWAP_ALERT_PCT, 50),
   };
   const tag = `*[${server}]*`;
   const sshDaily = { fails: 0, ips: {} };
@@ -121,7 +122,7 @@ function start({ slack, server }) {
     });
   }
 
-  // ---------- 디스크, 메모리 ----------
+  // ---------- 디스크, 메모리, 스왑 ----------
   const resAlert = new Map(); // key -> bool (알림 상태)
 
   function edge(key, bad, onMsg, offMsg) {
@@ -151,6 +152,14 @@ function start({ slack, server }) {
         edge('mem', pct <= CFG.memPct,
           `:warning: ${tag} 남은 메모리 ${pct.toFixed(0)}% (${Math.round(avail / 1024)}MB). 앱이 강제 종료될 수 있어요.`,
           `:white_check_mark: ${tag} 남은 메모리가 ${pct.toFixed(0)}%로 회복됐어요.`);
+      }
+      const swapTotal = num((mi.match(/SwapTotal:\s+(\d+)/) || [])[1], 0);
+      const swapFree = num((mi.match(/SwapFree:\s+(\d+)/) || [])[1], 0);
+      if (swapTotal) { // 스왑이 없는 서버는 건너뜀
+        const pct = 100 - (swapFree / swapTotal) * 100;
+        edge('swap', pct >= CFG.swapPct,
+          `:warning: ${tag} 스왑 사용률 ${pct.toFixed(0)}%. 메모리가 새는 서비스가 있는지 확인해 보세요.`,
+          `:white_check_mark: ${tag} 스왑 사용률이 ${pct.toFixed(0)}%로 내려왔어요.`);
       }
     } catch (e) { log('meminfo failed', e.message); }
   }
