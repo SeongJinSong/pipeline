@@ -272,6 +272,13 @@ export class Store {
       .get(appId, threadTs) as ChangeRecord | undefined;
   }
 
+  /** 스레드의 가장 최근 작업 (머지·닫힘 포함) */
+  getLatestChangeByThread(appId: number, threadTs: string): ChangeRecord | undefined {
+    return this.db
+      .prepare(`SELECT * FROM changes WHERE app_id = ? AND slack_thread_ts = ? ORDER BY id DESC LIMIT 1`)
+      .get(appId, threadTs) as ChangeRecord | undefined;
+  }
+
   addReview(r: Pick<ReviewRecord, "change_id" | "round" | "verdict" | "summary" | "findings_json" | "head_sha">): ReviewRecord {
     const info = this.db
       .prepare(
