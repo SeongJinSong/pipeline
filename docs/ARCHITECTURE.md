@@ -88,7 +88,7 @@ infra/bootstrap/             AWS 1회 설정: GitHub OIDC, 배포 역할, tfstat
 | 앱인토스 테스트 번들 | PR 커밋마다 (`apps-in-toss.config.*` 있는 레포) | 봇 서버가 `build:ait` → `ait deploy`(키) 또는 콘솔 MCP |
 | 앱인토스 main 번들 | [배포] 머지 후 | 봇 서버. 출시하기는 콘솔에서 사람 |
 | 휴대폰 앱 PR 미리보기 (EAS Update) | 파피가 PR 에 push 할 때마다 | 앱 레포 GitHub Actions `preview.yml` → 파피가 링크를 스레드에 (0021) |
-| iOS·Android 앱 (TestFlight·Play 내부 테스트) | 앱 채널 "앱 빌드해줘" 또는 mobile/ 을 바꾼 PR 머지 뒤 뜨는 대상 고르기 버튼 | 앱 레포 GitHub Actions `ios-build.yml`·`android-build.yml` → EAS 클라우드 빌드·제출 (0016, 0018) |
+| iOS·Android 앱 (TestFlight·Play 내부 테스트·설치용 APK) | 앱 채널 "앱 빌드해줘" 또는 mobile/ 을 바꾼 PR 머지 뒤 뜨는 대상 고르기 버튼 | 앱 레포 GitHub Actions `ios-build.yml`·`android-build.yml` → EAS 클라우드 빌드·제출 (0016, 0018, 0026) |
 | 앱인토스 콘솔 작업 | Slack `@파피 콘솔 …` | 봇 서버 `claude -p` + 콘솔 MCP (조회 바로, 바뀌는 작업은 [실행] 후) |
 
 AWS 자격증명은 파피(pipeline 봇)에 두지 않습니다. 봇은 앱 레포에 역할 ARN 같은 **변수**만 넣고, 실제 AWS 접근은 GitHub Actions가 OIDC로 짧게 받아서 합니다.
