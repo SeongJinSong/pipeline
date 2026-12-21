@@ -7,6 +7,7 @@ __APP_ONE_LINER__
 - 스펙: [SPEC.md](./SPEC.md) (PRD와 결정 기록)
 - 작업 기록: [docs/plans/](./docs/plans/) (PR마다 요청·결정·검증)
 - 작업 보드: __PROJECT_URL__ (Slack 요청의 이슈·PR은 파이프라인이 넣어요. GitHub에서 직접 만든 이슈도 자동으로 넣으려면 보드 Workflows의 "Auto-add to project"를 한 번 켜 주세요. API로는 켤 수 없어요)
+- 출시 필수 기능(탈퇴·약관·애플 로그인): [docs/release-essentials.md](./docs/release-essentials.md), 사업자 정보·약관 내용은 `legal.json` 한 곳
 - 라벨: 위험도 `risk:red` / `risk:yellow` / `risk:white` (Slack 요청은 자동 추정), 막히면 `blocked`
 
 ## 배포 구조

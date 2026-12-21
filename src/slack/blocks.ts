@@ -17,6 +17,7 @@ export const ACTION_IOS_BUILD_CANCEL = "ios_build_cancel";
 export const ACTION_APP_SETUP = "app_setup_run";
 export const ACTION_APP_SETUP_CANCEL = "app_setup_cancel";
 export const ACTION_FIRST_IOS_DONE = "first_ios_done";
+export const ACTION_RELEASE_FIX = "release_fix_run";
 export const ACTION_BACKEND_DEPLOY = "backend_deploy_run";
 export const ACTION_BACKEND_DEPLOY_CANCEL = "backend_deploy_cancel";
 
@@ -457,6 +458,21 @@ export function firstIosBuildBlocks(appId: number, command: string): unknown[] {
       type: "actions",
       elements: [{ type: "button", action_id: ACTION_FIRST_IOS_DONE, style: "primary", text: { type: "plain_text", text: "완료" }, value: String(appId) }],
     },
+  ];
+}
+
+/** 출시 필수 기능 점검표 (docs/plans/0023). 빠진 게 있을 때만 버튼. 값은 앱 id */
+export function releaseCheckBlocks(appId: number, text: string, withButton: boolean): unknown[] {
+  return [
+    section(text),
+    ...(withButton
+      ? [
+          {
+            type: "actions",
+            elements: [{ type: "button", action_id: ACTION_RELEASE_FIX, text: { type: "plain_text", text: "빠진 필수 기능 만들기" }, value: String(appId) }],
+          },
+        ]
+      : []),
   ];
 }
 

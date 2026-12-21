@@ -9,6 +9,7 @@ import type { AppRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import { exec } from "../util/exec.js";
 import type { Deps } from "./context.js";
+import { apiUrlFor, checkRelease, humanStepsText, postReleaseCheck, type ReleaseCheck } from "./release.js";
 
 /**
  * 앱 출시 준비 (docs/plans/0022): "@파피 앱 출시 준비해줘" → 대상 고르기 → 레포 Secrets·Expo 프로젝트·설정 PR.
@@ -113,6 +114,8 @@ export async function offerAppSetup(deps: Deps, app: AppRecord, threadTs: string
       targets,
     }),
   );
+  // 출시 필수 기능 점검 (docs/plans/0023): 경고만 하고 출시 준비는 막지 않는다
+  await postReleaseCheck(deps, app, threadTs);
 }
 
 /** 버튼 값 `<앱 id>:<ios|android|all>` */
@@ -158,16 +161,25 @@ export async function runAppSetup(deps: Deps, value: string, userId: string, at:
       const owner = s.owner ?? config.EXPO_ACCOUNT;
       const projectId = s.projectId ?? (await (expo ?? expoOf(config)).ensureProject(owner, s.slug));
 
+      let release: ReleaseCheck | undefined;
       const pr = await openSetupPr(deps, app, {
         threadTs: at.threadTs,
         userId,
         title: `chore: 앱 출시 설정 (${ready.map(label).join(", ")})`,
         summary: `앱 출시 설정이에요. Expo 프로젝트 \`@${owner}/${s.slug}\` 연결${ready.includes("android") ? ", 안드로이드 빌드 워크플로와 Play 내부 테스트 설정" : ""}. 비밀값은 들어 있지 않아요.`,
-        edit: (dir) => applySetup(dir, { owner, projectId, android: ready.includes("android") }),
+        edit: async (dir) => {
+          await applySetup(dir, { owner, projectId, android: ready.includes("android") });
+          release = await checkRelease(dir).catch(() => undefined);
+        },
       });
       if (blocked.length) await say(blocked.join("\n"));
       if (pr === "busy") return;
       if (ready.includes("android")) await say(androidSteps(s));
+      if (release) {
+        await say(
+          humanStepsText(release, { apiUrl: apiUrlFor(config, app, release), bundleId: s.bundleId, ios: ready.includes("ios"), android: ready.includes("android") }),
+        );
+      }
       if (pr === "nothing") {
         await say("설정은 이미 main 에 다 들어 있어요.");
         if (ready.includes("ios") && !s.ascAppId) await postFirstIosBuild(deps, app, at.threadTs);

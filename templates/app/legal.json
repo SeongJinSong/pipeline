@@ -1,0 +1,14 @@
+{
+  "appName": "__APP_NAME__",
+  "company": "__LEGAL_COMPANY__",
+  "owner": "__LEGAL_OWNER__",
+  "email": "__LEGAL_EMAIL__",
+  "effectiveDate": "__LEGAL_DATE__",
+  "collected": [],
+  "processors": [],
+  "deletion": {
+    "inApp": "앱 › 더보기 › 회원 탈퇴",
+    "removed": "계정과 내가 만든 기록을 탈퇴 즉시 지웁니다.",
+    "kept": "법령이 보관을 요구하는 기록만 정해진 기간 동안 따로 보관합니다."
+  }
+}

@@ -5,6 +5,7 @@ import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChang
 import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendDeploy, parseBackendLink, runBackendDeploy } from "../flows/backenddeploy.js";
 import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
 import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
+import { startReleaseFix } from "../flows/release.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -19,6 +20,7 @@ import { imageFiles, type SlackFileLike } from "../integrations/slackimages.js";
 import { cancelConsoleOp, handleConsoleRequest, parseConsoleRequest, runConsoleOp } from "../flows/tossops.js";
 import {
   ACTION_APP_SETUP,
+  ACTION_RELEASE_FIX,
   ACTION_APP_SETUP_CANCEL,
   ACTION_APPROVE,
   ACTION_DELETE,
@@ -610,6 +612,7 @@ export function createSlackApp(
   for (const [id, run] of [
     [new RegExp(`^${ACTION_APP_SETUP}:`), runAppSetup],
     [ACTION_FIRST_IOS_DONE, finishFirstIosBuild],
+    [ACTION_RELEASE_FIX, startReleaseFix],
   ] as const) {
     app.action(id, async ({ ack, body, action, respond }) => {
       await ack();
