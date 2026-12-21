@@ -366,6 +366,10 @@ export interface BuildChoice {
   note?: string;
   /** 같은 워크플로를 쓰는 대상 묶음 ([모두] 는 묶음마다 하나) */
   group?: string;
+  /** 빌드가 아니라 [모두] 에 넣지 않는다 (EAS 업데이트) */
+  solo?: boolean;
+  /** 누르기 전에 띄울 확인 창 문구 */
+  confirm?: string;
 }
 
 /**
@@ -386,8 +390,18 @@ export function iosBuildBlocks(id: string, info: { repo: string; version?: strin
     ...(i === 0 ? { style: "primary" } : {}),
     text: { type: "plain_text", text: c.label },
     value: `${id}:${c.key}`,
+    ...(c.confirm
+      ? {
+          confirm: {
+            title: { type: "plain_text", text: c.label.slice(0, 100) },
+            text: { type: "mrkdwn", text: c.confirm },
+            confirm: { type: "plain_text", text: "올리기" },
+            deny: { type: "plain_text", text: "취소" },
+          },
+        }
+      : {}),
   }));
-  if (new Set(ready.map((c) => c.group ?? c.key)).size > 1) {
+  if (new Set(ready.filter((c) => !c.solo).map((c) => c.group ?? c.key)).size > 1) {
     buttons.push({ type: "button", action_id: `${ACTION_IOS_BUILD}:all`, text: { type: "plain_text", text: "모두 빌드" }, value: `${id}:all` });
   }
   return [
@@ -397,7 +411,13 @@ export function iosBuildBlocks(id: string, info: { repo: string; version?: strin
       elements: [
         {
           type: "mrkdwn",
-          text: ["main 에 합쳐진 코드만 빌드해요. 테스트 배포(TestFlight·Play 내부 테스트·폰 설치용 APK)까지만 만들고, 스토어 정식 출시는 사람이 해요.", ...notes].join("\n"),
+          text: [
+            "main 에 합쳐진 코드만 빌드해요. 테스트 배포(TestFlight·Play 내부 테스트·폰 설치용 APK)까지만 만들고, 스토어 정식 출시는 사람이 해요.",
+            ...(choices.some((c) => c.key === "ota" && c.available)
+              ? ["⚡ EAS 업데이트는 새로 빌드하지 않고 이미 깔린 앱에 화면·로직 코드만 보내요 (1~3분). 권한·네이티브 라이브러리가 바뀌었으면 빌드가 필요해요."]
+              : []),
+            ...notes,
+          ].join("\n"),
         },
       ],
     },

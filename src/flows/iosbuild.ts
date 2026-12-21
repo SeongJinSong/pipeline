@@ -28,6 +28,12 @@ export interface BuildTarget {
   requires?: string;
   /** 같은 워크플로를 쓰는 대상끼리 같은 값. [모두] 는 묶음마다 하나만 */
   group?: string;
+  /** 빌드가 아니라 [모두] 에 넣지 않는다 */
+  solo?: boolean;
+  /** 버튼 확인 창 */
+  confirm?: string;
+  /** 걸리는 시간 안내 (기본 20~30분) */
+  takes?: string;
 }
 
 export const BUILD_TARGETS: BuildTarget[] = [
@@ -57,6 +63,17 @@ export const BUILD_TARGETS: BuildTarget[] = [
     requires: "profile",
     group: "android",
   },
+  {
+    key: "ota",
+    workflow: "eas-update.yml",
+    label: "⚡ EAS 업데이트 → 깔린 앱",
+    done: "이미 깔린 TestFlight·APK 앱을 껐다 켜면 새 코드로 바뀌어요 (한두 번 다시 열어야 할 수 있어요). 그대로면 권한·네이티브가 바뀐 변경이라 빌드가 필요해요.",
+    missing: "이 앱은 아직 EAS 업데이트(`eas-update.yml`)를 쓰지 않아요.",
+    solo: true,
+    takes: "1~3분",
+    confirm:
+      "main 의 코드를 지금 깔린 앱(TestFlight·APK)에 바로 보내요. 스토어에 이미 출시된 앱이면 사용자 폰에도 다음 실행 때 반영돼요.",
+  },
 ];
 
 /** 예전 이름 (iOS 워크플로) */
@@ -84,8 +101,8 @@ export function isIosBuildRequest(text: string): boolean {
   if (!t || t.length > 40) return false;
   if (/(하지\s*마|말고|취소|어떻게|되나|될까|\?)/.test(t)) return false;
   if (/앱\s*(빌드|배포)/.test(t)) return true;
-  const target = /(ios|아이폰|iphone|testflight|테스트\s*플라이트|android|aos|안드로이드|플레이\s*스토어|apk)/i.test(t);
-  const verb = /(빌드|build|올려|배포|제출|만들어|뽑아)/i.test(t);
+  const target = /(ios|아이폰|iphone|testflight|테스트\s*플라이트|android|aos|안드로이드|플레이\s*스토어|apk|eas|ota)/i.test(t);
+  const verb = /(빌드|build|올려|배포|제출|만들어|뽑아|업데이트|update)/i.test(t);
   return target && verb;
 }
 
@@ -160,16 +177,17 @@ async function choicesFor(deps: Deps, repo: string): Promise<Array<BuildChoice &
   return Promise.all(
     BUILD_TARGETS.map(async (t) => {
       const yaml = await readWorkflow(deps, repo, t.workflow);
-      if (yaml === undefined) return { key: t.key, label: t.label, available: false, exists: false, note: t.missing, group: t.group };
+      const base = { key: t.key, label: t.label, group: t.group, solo: t.solo, confirm: t.confirm };
+      if (yaml === undefined) return { ...base, available: false, exists: false, note: t.missing };
       if (t.requires && !declaredInputs(yaml)?.has(t.requires)) {
-        return { key: t.key, label: t.label, available: false, exists: false, note: `\`${t.workflow}\` 에 \`${t.requires}\` 입력이 없어 만들 수 없어요.`, group: t.group };
+        return { ...base, available: false, exists: false, note: `\`${t.workflow}\` 에 \`${t.requires}\` 입력이 없어 만들 수 없어요.` };
       }
       if (t.key === "ios" && (await needsFirstIosBuild(deps, repo))) {
         return { key: t.key, label: t.label, available: false, exists: true, firstBuild: true, note: "첫 빌드는 맥에서 한 번 해야 해요 (아래 안내)." };
       }
       const run = await activeRun(deps, repo, t.workflow).catch(() => undefined);
-      if (run) return { key: t.key, label: t.label, available: false, exists: true, note: `⏳ 이미 빌드 중이에요: ${run.html_url}`, group: t.group };
-      return { key: t.key, label: t.label, available: true, exists: true, group: t.group };
+      if (run) return { ...base, available: false, exists: true, note: `⏳ 이미 진행 중이에요: ${run.html_url}` };
+      return { ...base, available: true, exists: true };
     }),
   );
 }
@@ -241,14 +259,14 @@ export async function offerIosBuildAfterMerge(deps: Deps, app: AppRecord, thread
     deps,
     app,
     threadTs,
-    `📱 PR #${prNumber} 에 앱 코드 변경${touched ? `(${touched}개 파일)` : ""}이 있어요. 서버·웹은 머지로 반영되지만 휴대폰 앱은 새로 빌드해야 바뀌어요. 앱도 배포할까요?`,
+    `📱 PR #${prNumber} 에 앱 코드 변경${touched ? `(${touched}개 파일)` : ""}이 있어요. 서버·웹은 머지로 반영되지만 휴대폰 앱은 따로 올려야 바뀌어요. 앱도 배포할까요?`,
   );
 }
 
 /** [모두] 로 실행할 대상: 같은 워크플로 묶음(group)에서는 앞의 것 하나만 (안드로이드 AAB 와 APK 를 같이 돌리지 않는다) */
-export function allKeys(ready: Array<{ key: string; group?: string }>): string[] {
+export function allKeys(ready: Array<{ key: string; group?: string; solo?: boolean }>): string[] {
   const seen = new Set<string>();
-  return ready.filter((c) => (c.group ? !seen.has(c.group) && seen.add(c.group) : true)).map((c) => c.key);
+  return ready.filter((c) => !c.solo && (c.group ? !seen.has(c.group) && seen.add(c.group) : true)).map((c) => c.key);
 }
 
 function take(id: string): PendingBuild | undefined {
@@ -281,14 +299,15 @@ export async function runIosBuild(deps: Deps, value: string, userId: string, pol
   const targets = BUILD_TARGETS.filter((t) => keys.includes(t.key));
   if (!targets.length) throw new Error("모르는 빌드 대상이에요. 다시 요청해 주세요.");
   const names = targets.map((t) => t.label).join(", ");
-  await deps.notifier.update(p.channel, p.messageTs, `🏗️ <@${userId}> 님이 빌드를 시작했어요: ${names}. 보통 20~30분 걸려요.`);
+  const takes = targets.every((t) => t.takes) ? targets[0].takes : "20~30분";
+  await deps.notifier.update(p.channel, p.messageTs, `🏗️ <@${userId}> 님이 시작했어요: ${names}. 보통 ${takes} 걸려요.`);
   await Promise.all(targets.map((t) => runTarget(deps, p, t, userId, poll)));
 }
 
 async function runTarget(deps: Deps, p: PendingBuild, t: BuildTarget, userId: string, poll: Poll): Promise<void> {
   const gh = deps.github.octokit;
   const sleep = poll.sleep ?? defaultSleep;
-  const interval = poll.intervalMs ?? 60_000;
+  const interval = poll.intervalMs ?? (t.solo ? 20_000 : 60_000);
   const maxWait = poll.maxWaitMs ?? 90 * 60_000;
   const say = (text: string) => deps.notifier.post(p.channel, `${t.label} · ${text}`, { threadTs: p.threadTs });
 
@@ -320,6 +339,10 @@ async function runTarget(deps: Deps, p: PendingBuild, t: BuildTarget, userId: st
     if (r.status !== "completed") continue;
     const { data: jobs } = await gh.actions.listJobsForWorkflowRun({ ...split(p.repo), run_id: run.id });
     if (r.conclusion === "success") {
+      if (t.solo) {
+        await say(`✅ 업데이트를 올렸어요. ${t.done} ${r.html_url}`);
+        return;
+      }
       if (t.group !== "android") {
         await say(`✅ 빌드가 끝났어요. ${t.done} ${r.html_url}`);
         return;
@@ -339,7 +362,7 @@ async function runTarget(deps: Deps, p: PendingBuild, t: BuildTarget, userId: st
       step === PLAY_SUBMIT_STEP
         ? "\n빌드는 됐는데 Play 가 업로드를 받지 않았어요. 이유는 실행 기록에, 빌드 파일(.aab) 링크는 실행 요약에 있어요. 앱의 첫 업로드라면 Play Console → 내부 테스트 → 새 버전 만들기에서 그 파일을 직접 올린 뒤 다시 빌드해 주세요."
         : "";
-    await say(`❌ 빌드가 실패했어요${step ? ` (단계: ${step})` : ""}. ${r.html_url}${byHand}`);
+    await say(`❌ ${t.solo ? "업데이트" : "빌드"}가 실패했어요${step ? ` (단계: ${step})` : ""}. ${r.html_url}${byHand}`);
     return;
   }
   await say(`⌛ ${Math.round(maxWait / 60_000)}분이 지나도 끝나지 않아 지켜보기를 멈췄어요. ${run.html_url}`);
