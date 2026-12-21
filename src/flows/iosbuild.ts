@@ -34,6 +34,8 @@ export interface BuildTarget {
   confirm?: string;
   /** 걸리는 시간 안내 (기본 20~30분) */
   takes?: string;
+  /** 같은 일을 하는 다른 워크플로 파일 이름 (앞의 것부터 찾는다) */
+  alt?: string[];
 }
 
 export const BUILD_TARGETS: BuildTarget[] = [
@@ -66,6 +68,7 @@ export const BUILD_TARGETS: BuildTarget[] = [
   {
     key: "ota",
     workflow: "eas-update.yml",
+    alt: ["app-update.yml"],
     label: "⚡ EAS 업데이트 → 깔린 앱",
     done: "이미 깔린 TestFlight·APK 앱을 껐다 켜면 새 코드로 바뀌어요 (한두 번 다시 열어야 할 수 있어요). 그대로면 권한·네이티브가 바뀐 변경이라 빌드가 필요해요.",
     missing: "이 앱은 아직 EAS 업데이트(`eas-update.yml`)를 쓰지 않아요.",
@@ -131,8 +134,13 @@ async function readWorkflow(deps: Deps, repo: string, workflow: string): Promise
   }
 }
 
-async function hasWorkflow(deps: Deps, repo: string, workflow: string): Promise<boolean> {
-  return (await readWorkflow(deps, repo, workflow)) !== undefined;
+/** 대상의 워크플로 파일(이름 후보 중 처음 있는 것)과 내용. 없으면 undefined */
+async function findWorkflow(deps: Deps, repo: string, t: BuildTarget): Promise<{ file: string; yaml: string } | undefined> {
+  for (const file of [t.workflow, ...(t.alt ?? [])]) {
+    const yaml = await readWorkflow(deps, repo, file);
+    if (yaml !== undefined) return { file, yaml };
+  }
+  return undefined;
 }
 
 /**
@@ -176,16 +184,17 @@ async function activeRun(deps: Deps, repo: string, workflow: string) {
 async function choicesFor(deps: Deps, repo: string): Promise<Array<BuildChoice & { exists: boolean; firstBuild?: boolean }>> {
   return Promise.all(
     BUILD_TARGETS.map(async (t) => {
-      const yaml = await readWorkflow(deps, repo, t.workflow);
+      const found = await findWorkflow(deps, repo, t);
       const base = { key: t.key, label: t.label, group: t.group, solo: t.solo, confirm: t.confirm };
-      if (yaml === undefined) return { ...base, available: false, exists: false, note: t.missing };
+      if (!found) return { ...base, available: false, exists: false, note: t.missing };
+      const yaml = found.yaml;
       if (t.requires && !declaredInputs(yaml)?.has(t.requires)) {
         return { ...base, available: false, exists: false, note: `\`${t.workflow}\` 에 \`${t.requires}\` 입력이 없어 만들 수 없어요.` };
       }
       if (t.key === "ios" && (await needsFirstIosBuild(deps, repo))) {
         return { key: t.key, label: t.label, available: false, exists: true, firstBuild: true, note: "첫 빌드는 맥에서 한 번 해야 해요 (아래 안내)." };
       }
-      const run = await activeRun(deps, repo, t.workflow).catch(() => undefined);
+      const run = await activeRun(deps, repo, found.file).catch(() => undefined);
       if (run) return { ...base, available: false, exists: true, note: `⏳ 이미 진행 중이에요: ${run.html_url}` };
       return { ...base, available: true, exists: true };
     }),
@@ -245,7 +254,7 @@ const APP_PATHS = /^(mobile|ios|android)\//;
 export async function offerIosBuildAfterMerge(deps: Deps, app: AppRecord, threadTs: string, prNumber: number): Promise<boolean> {
   const gh = deps.github.octokit;
   if (!gh?.pulls) return false;
-  const exists = await Promise.all(BUILD_TARGETS.map((t) => hasWorkflow(deps, app.repo, t.workflow)));
+  const exists = await Promise.all(BUILD_TARGETS.map(async (t) => (await findWorkflow(deps, app.repo, t)) !== undefined));
   if (!exists.some(Boolean)) return false;
   const files = await gh.paginate(gh.pulls.listFiles, { ...split(app.repo), pull_number: prNumber, per_page: 100 }).catch(() => undefined);
   const touched = files?.filter((f) => APP_PATHS.test(f.filename)).length;
@@ -304,8 +313,10 @@ export async function runIosBuild(deps: Deps, value: string, userId: string, pol
   await Promise.all(targets.map((t) => runTarget(deps, p, t, userId, poll)));
 }
 
-async function runTarget(deps: Deps, p: PendingBuild, t: BuildTarget, userId: string, poll: Poll): Promise<void> {
+async function runTarget(deps: Deps, p: PendingBuild, target: BuildTarget, userId: string, poll: Poll): Promise<void> {
   const gh = deps.github.octokit;
+  const found = await findWorkflow(deps, p.repo, target);
+  const t = { ...target, workflow: found?.file ?? target.workflow };
   const sleep = poll.sleep ?? defaultSleep;
   const interval = poll.intervalMs ?? (t.solo ? 20_000 : 60_000);
   const maxWait = poll.maxWaitMs ?? 90 * 60_000;
@@ -316,7 +327,7 @@ async function runTarget(deps: Deps, p: PendingBuild, t: BuildTarget, userId: st
     return;
   }
   const since = Date.now() - 5_000;
-  const declared = declaredInputs((await readWorkflow(deps, p.repo, t.workflow)) ?? "");
+  const declared = declaredInputs(found?.yaml ?? "");
   await gh.actions.createWorkflowDispatch({ ...split(p.repo), workflow_id: t.workflow, ref: "main", inputs: dispatchInputs(t, declared, userId) });
 
   // 방금 만든 실행 찾기 (생기기까지 몇 초 걸린다)
