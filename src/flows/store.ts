@@ -5,6 +5,7 @@ import { settledNote, storeCheckBlocks } from "../slack/blocks.js";
 import type { AppRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import { requestChange } from "./change.js";
+import { syncBlocker } from "./storesync.js";
 import type { Deps } from "./context.js";
 
 /**
@@ -91,6 +92,8 @@ export interface StoreInfo {
   description: string;
   keywords: string;
   promotionalText?: string;
+  /** 두 번째 버전부터 '새로운 기능' */
+  whatsNew?: string;
   supportUrl: string;
   marketingUrl?: string | null;
   copyright?: string;
@@ -159,6 +162,7 @@ export function validateStoreInfo(raw: unknown): string[] {
   checkText(p, "description", raw.description, { max: 4000, required: true, min: 10 });
   checkText(p, "keywords", raw.keywords, { max: 100, required: true });
   checkText(p, "promotionalText", raw.promotionalText, { max: 170 });
+  checkText(p, "whatsNew", raw.whatsNew, { max: 4000 });
   checkText(p, "copyright", raw.copyright, { max: 200 });
   checkUrl(p, "supportUrl", raw.supportUrl, true);
   checkUrl(p, "marketingUrl", raw.marketingUrl, false);
@@ -273,6 +277,10 @@ export interface StoreCheck {
   tablet: boolean;
   /** backend/ 가 있어 API 주소(약관·지원 페이지)가 있는 앱 */
   hasBackend: boolean;
+  /** mobile/eas.json submit.production.ios.ascAppId */
+  ascAppId?: string;
+  /** mobile/app.json expo.version */
+  appVersion?: string;
   items: StoreItem[];
   info?: StoreInfo;
   labels?: PrivacyLabels;
@@ -343,10 +351,14 @@ export async function checkStore(dir: string): Promise<StoreCheck> {
     },
   ];
   const hasBackend = (await readdir(join(dir, "backend")).catch(() => [])).length > 0;
+  const eas = await readJson(join(dir, "mobile/eas.json"));
+  const submitIos = (eas.value as { submit?: { production?: { ios?: { ascAppId?: unknown } } } } | undefined)?.submit?.production?.ios;
   return {
     mobile: Boolean(expo),
     tablet,
     hasBackend,
+    ascAppId: submitIos?.ascAppId ? String(submitIos.ascAppId) : undefined,
+    appVersion: typeof expo?.version === "string" ? expo.version : undefined,
     items,
     info: infoFile.found && !infoProblems.length ? (infoFile.value as StoreInfo) : undefined,
     labels: labelsFile.found && !labelProblems.length ? (labelsFile.value as PrivacyLabels) : undefined,
@@ -369,7 +381,7 @@ export function storeCheckText(c: StoreCheck): string {
   if (c.tablet) lines.push("ℹ️ `supportsTablet: true` 라서 아이패드 스크린샷도 필요해요. 아이패드를 일부러 지원하는 게 아니면 false 로 바꾸고 새 빌드를 내는 게 간단해요.");
   if (draftable(c).length) lines.push("[스토어 정보 초안 만들기] 를 누르면 에이전트가 코드·`legal.json` 을 읽고 새 스레드에서 초안 PR 을 만들어요. 문구는 PR 에서 고치면 돼요.");
   if (missing.some((i) => i.key.startsWith("shots_"))) lines.push("스크린샷은 사람이 찍어요. 지금은 위 폴더에 직접 넣는 PR 로 올려 주세요 (Slack 으로 받는 건 다음 단계).");
-  if (!missing.length) lines.push("✅ 레포 쪽 준비는 끝났어요. App Store Connect 반영과 심사 제출 버튼은 다음 단계에서 붙어요.");
+  if (!missing.length) lines.push("✅ 레포 쪽 준비는 끝났어요. [App Store Connect 에 반영] 으로 옮기고 빌드를 골라요 (심사 제출은 다음 단계).");
   return lines.join("\n");
 }
 
@@ -453,9 +465,16 @@ export async function postStoreCheck(deps: Deps, app: AppRecord, threadTs: strin
     return c;
   }
   const text = storeCheckText(c);
-  await say(text, storeCheckBlocks(app.id, text, draftable(c).length > 0));
+  const sync = !syncBlocker(deps, c) && !storeMissing(c).some((i) => i.key === "shots_iphone");
+  await say(sync ? text : `${text}${c.info ? `\n${syncHint(deps, c)}` : ""}`, storeCheckBlocks(app.id, text, { draft: draftable(c).length > 0, sync }));
   if (c.labels) await say(labelsText(c.labels));
   return c;
+}
+
+/** 반영 버튼이 없는 이유 한 줄 */
+function syncHint(deps: Deps, c: StoreCheck): string {
+  const why = syncBlocker(deps, c) ?? "필수 스크린샷(아이폰 6.3인치급)이 준비되면";
+  return `ℹ️ [App Store Connect 에 반영] 버튼: ${why}`;
 }
 
 /** 말로 요청: "@파피 스토어 제출 준비해줘" */

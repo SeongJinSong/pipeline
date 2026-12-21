@@ -33,6 +33,7 @@ Slack (mujuhoney)
   ├─ src/flows/appsetup.ts  "앱 출시 준비해줘" → 앱 레포 Secrets·Expo 프로젝트(integrations/expo.ts)·설정 PR → 첫 iOS 빌드 안내·[완료] (0022)
   ├─ src/flows/release.ts    출시 필수 기능 점검(main 클론 → 문자열로 탈퇴·약관·애플 로그인 찾기) → 점검표·[빠진 필수 기능 만들기](→ requestChange)·사람 할 일 안내 (0023)
   ├─ src/flows/store.ts      "스토어 제출 준비해줘"·출시 준비 → main 의 store/ 점검(형식·라벨 유형·스크린샷 크기·수출 규정) → 점검표·라벨 답안 안내·[스토어 정보 초안 만들기](→ requestChange) (0024)
+  ├─ src/flows/storesync.ts  [App Store Connect 에 반영] → integrations/appstoreconnect.ts(ES256 JWT, 앱을 볼 수 있는 키 고르기)로 store/ 덮어쓰기 → 빌드 버튼 → [빌드 선택] (0025)
   ├─ src/flows/design.ts     (선택) 디피 페르소나: 스토리 → 상세페이지 초안 이미지·문구 (src/design/detailpage.ts, docs/DESIGNER.md)
   ├─ src/flows/review.ts     (선택) 리뷰어 페르소나: push 마다 Codex 리뷰 → 파피 반영 왕복 (docs/REVIEWER.md)
   ├─ src/integrations/codex.ts  `codex exec --sandbox read-only` + JSON 스키마 판정

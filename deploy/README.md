@@ -63,6 +63,7 @@ sudo bash /home/pipeline/pipeline/deploy/update.sh
 | 재시작 | `sudo systemctl restart pipeline` |
 | 멈춤 | `sudo systemctl stop pipeline` |
 | 앱 출시 준비용 키 | `.env` 에 `EXPO_TOKEN`, 구글 키 파일은 `/home/pipeline/google-play-key.json` (pipeline 소유, 600) 에 두고 `GOOGLE_PLAY_KEY_FILE` 로 가리킴. 재시작 (docs/plans/0022) |
+| App Store Connect 키 | App Store Connect › 사용자 및 액세스 › 통합 › App Store Connect API 에서 팀 키(앱 관리)를 만들고 `.p8` 을 `/home/pipeline/asc/AuthKey_<키ID>.p8` (pipeline 소유, 600) 에. `.env` 에 `ASC_KEYS=<키ID>:<발급자ID>`(여러 팀이면 쉼표), `ASC_REVIEW_PHONE`. 재시작 (docs/plans/0025) |
 | 작업 폴더 | `.env` 에 `WORKSPACE_DIR=/home/pipeline/workspaces` |
 | `.env` 수정 | `sudo -u pipeline nano /home/pipeline/pipeline/.env` 후 재시작 |
 

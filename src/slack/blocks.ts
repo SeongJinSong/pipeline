@@ -19,6 +19,8 @@ export const ACTION_APP_SETUP_CANCEL = "app_setup_cancel";
 export const ACTION_FIRST_IOS_DONE = "first_ios_done";
 export const ACTION_RELEASE_FIX = "release_fix_run";
 export const ACTION_STORE_DRAFT = "store_draft_run";
+export const ACTION_STORE_SYNC = "store_sync_run";
+export const ACTION_STORE_BUILD = "store_build_pick";
 export const ACTION_BACKEND_DEPLOY = "backend_deploy_run";
 export const ACTION_BACKEND_DEPLOY_CANCEL = "backend_deploy_cancel";
 
@@ -477,18 +479,53 @@ export function releaseCheckBlocks(appId: number, text: string, withButton: bool
   ];
 }
 
-/** App Store 제출 준비 점검표 (docs/plans/0024). 초안으로 고칠 게 있을 때만 버튼. 값은 앱 id */
-export function storeCheckBlocks(appId: number, text: string, withButton: boolean): unknown[] {
-  return [
-    section(text),
-    ...(withButton
+/**
+ * App Store 제출 준비 점검표 (docs/plans/0024·0025). 초안으로 고칠 게 있으면 [스토어 정보 초안 만들기],
+ * 반영할 준비가 됐으면 [App Store Connect 에 반영] (확인 창). 값은 앱 id
+ */
+export function storeCheckBlocks(appId: number, text: string, o: { draft: boolean; sync?: boolean }): unknown[] {
+  const elements = [
+    ...(o.draft ? [{ type: "button", action_id: ACTION_STORE_DRAFT, text: { type: "plain_text", text: "스토어 정보 초안 만들기" }, value: String(appId) }] : []),
+    ...(o.sync
       ? [
           {
-            type: "actions",
-            elements: [{ type: "button", action_id: ACTION_STORE_DRAFT, text: { type: "plain_text", text: "스토어 정보 초안 만들기" }, value: String(appId) }],
+            type: "button",
+            action_id: ACTION_STORE_SYNC,
+            ...(o.draft ? {} : { style: "primary" }),
+            text: { type: "plain_text", text: "App Store Connect 에 반영" },
+            value: String(appId),
+            confirm: {
+              title: { type: "plain_text", text: "App Store Connect 에 반영할까요?" },
+              text: { type: "mrkdwn", text: "레포 main 의 `store/` 내용으로 스토어 문구·카테고리·연령 등급·심사 정보·스크린샷을 덮어써요. 심사 제출은 하지 않아요." },
+              confirm: { type: "plain_text", text: "반영" },
+              deny: { type: "plain_text", text: "취소" },
+            },
           },
         ]
       : []),
+  ];
+  return [section(text), ...(elements.length ? [{ type: "actions", elements }] : [])];
+}
+
+/** 반영 결과와 빌드 고르기 (docs/plans/0025). 값은 storesync.buildValue */
+export function storeBuildBlocks(text: string, builds: Array<{ number: string; version: string; uploaded: string; value: string }>, current?: string): unknown[] {
+  return [
+    section(text),
+    ...(builds.length
+      ? [
+          {
+            type: "actions",
+            elements: builds.slice(0, 5).map((b, i) => ({
+              type: "button",
+              action_id: `${ACTION_STORE_BUILD}:${i}`,
+              ...(i === 0 && b.number !== current ? { style: "primary" } : {}),
+              text: { type: "plain_text", text: `${b.version ? `${b.version} ` : ""}(${b.number})${b.number === current ? " ✓" : ""}`.slice(0, 70) },
+              value: b.value,
+            })),
+          },
+          { type: "context", elements: [{ type: "mrkdwn", text: builds.slice(0, 5).map((b) => `빌드 ${b.number}: ${b.uploaded} UTC 업로드`).join(" · ") }] },
+        ]
+      : [{ type: "context", elements: [{ type: "mrkdwn", text: "처리가 끝난 빌드가 없어요. `@파피 iOS 빌드해줘` 로 빌드를 낸 뒤 다시 눌러 주세요." }] }]),
   ];
 }
 

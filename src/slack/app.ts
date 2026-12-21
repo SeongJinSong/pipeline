@@ -7,6 +7,7 @@ import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from ".
 import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
 import { startReleaseFix } from "../flows/release.js";
 import { isStoreSubmitRequest, offerStoreSubmit, startStoreDraft } from "../flows/store.js";
+import { runStoreBuild, runStoreSync } from "../flows/storesync.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -23,6 +24,8 @@ import {
   ACTION_APP_SETUP,
   ACTION_RELEASE_FIX,
   ACTION_STORE_DRAFT,
+  ACTION_STORE_SYNC,
+  ACTION_STORE_BUILD,
   ACTION_APP_SETUP_CANCEL,
   ACTION_APPROVE,
   ACTION_DELETE,
@@ -622,6 +625,8 @@ export function createSlackApp(
     [ACTION_FIRST_IOS_DONE, finishFirstIosBuild],
     [ACTION_RELEASE_FIX, startReleaseFix],
     [ACTION_STORE_DRAFT, startStoreDraft],
+    [ACTION_STORE_SYNC, runStoreSync],
+    [new RegExp(`^${ACTION_STORE_BUILD}:`), runStoreBuild],
   ] as const) {
     app.action(id, async ({ ack, body, action, respond }) => {
       await ack();

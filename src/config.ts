@@ -96,6 +96,13 @@ const schema = z.object({
   /** 구글 서비스 계정 키 JSON 파일 경로 (600). 없으면 안드로이드만 막힌다 */
   GOOGLE_PLAY_KEY_FILE: z.string().optional().or(z.literal("").transform(() => undefined)),
 
+  // App Store Connect API (선택, docs/plans/0025). 스토어 정보 반영·빌드 선택에 쓴다
+  /** `키ID:발급자ID` 목록 (쉼표). 키 파일은 ASC_KEY_DIR/AuthKey_<키ID>.p8 (pipeline 소유, 600). 앱마다 그 앱을 볼 수 있는 키를 고른다 */
+  ASC_KEYS: csv,
+  ASC_KEY_DIR: z.string().default("/home/pipeline/asc"),
+  /** 심사 연락처 전화번호 (App Store Connect 심사 정보에 필수, 공개되지 않음). 레포에는 넣지 않는다 */
+  ASC_REVIEW_PHONE: z.string().optional().or(z.literal("").transform(() => undefined)),
+
   // 새 앱 약관·개인정보처리방침에 들어가는 사업자 정보 (docs/plans/0023). 비밀값 아님, 약관에 공개된다.
   // `/newapp` 때 앱 레포 legal.json 으로 복사된다. 없으면 [상호] 같은 자리표시자로 남는다
   LEGAL_COMPANY: z.string().optional().or(z.literal("").transform(() => undefined)),
