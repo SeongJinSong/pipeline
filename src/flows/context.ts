@@ -29,6 +29,8 @@ export interface Notifier {
 
 export interface Deps {
   config: Config;
+  /** 외부 HTTP (App Store Connect). 시험에서 바꿔 끼운다. 없으면 전역 fetch */
+  fetch?: typeof fetch;
   store: Store;
   claude: ClaudeClient;
   github: GitHub;

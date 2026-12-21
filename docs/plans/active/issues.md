@@ -9,8 +9,8 @@ date: 2026-11-28
 
 | 이슈 | 제목 | 영역 | 위험도 | 선행 / 막힘 |
 |---|---|---|---|---|
+| #80 | App Store 제출 준비 ②: App Store Connect 반영·빌드 선택·스크린샷 업로드 | bot | 🔴 | 0025 PR, 병합 후 ASC 키 파일·.env + update.sh |
 | #82 | 앱 빌드 카드에 안드로이드 APK(폰 설치용) 버튼 | bot | 🟡 | 0026 PR, 병합 후 update.sh |
-| #78 | App Store 제출 준비 ①: 스토어 정보·개인정보 라벨 답안 초안과 점검 | bot | 🟡 | 0024 PR, 병합 후 update.sh. ②ASC 반영·③심사 제출은 다음 이슈 |
 | #41 | 파피·리비가 작업 서버에서 휴대폰 화면 스크린샷을 찍고 Slack 에 올리기 | infra | 🔴 | 0011 PR, 병합 후 update.sh + Slack files:write |
 | #42 | GitHub 에서 직접 머지된 PR 을 알아채고 후속 PR·백엔드 배포하기 | bot | 🟡 | 0012 PR (#41 과 같은 PR) |
 | #18 | 서버(pipeline-bot)에 최신 main 배포 | infra | 🔴 | 사람이 실행 |
