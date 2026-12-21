@@ -1,10 +1,10 @@
-// 약관·개인정보처리방침·계정 삭제 안내 페이지 (파피 템플릿, pipeline docs/plans/0023)
+// 약관·개인정보처리방침·계정 삭제 안내·고객 지원 페이지 (파피 템플릿, pipeline docs/plans/0023)
 // 내용은 모두 backend/legal.json 에서 읽는다. 상호·대표자·문의 이메일·수집 항목은 그 파일만 고친다.
-// 앱은 이 주소를 앱 안 브라우저로 열고, 스토어에는 /privacy 와 /account-deletion 주소를 넣는다.
+// 앱은 이 주소를 앱 안 브라우저로 열고, 스토어에는 /privacy·/support(App Store 지원 URL)·/account-deletion(Play) 주소를 넣는다.
 import { readFile } from "node:fs/promises";
 
 const LEGAL_FILE = new URL("../legal.json", import.meta.url);
-export const LEGAL_PATHS = ["/terms", "/privacy", "/account-deletion"];
+export const LEGAL_PATHS = ["/terms", "/privacy", "/account-deletion", "/support"];
 
 let cached;
 async function loadLegal() {
@@ -80,7 +80,17 @@ function accountDeletion(l) {
   );
 }
 
-const RENDER = { "/terms": terms, "/privacy": privacy, "/account-deletion": accountDeletion };
+function support(l) {
+  return page(
+    "고객 지원",
+    l,
+    `<p>${esc(l.appName)} 이용 중 궁금한 점이나 불편한 점은 아래 이메일로 보내 주세요. 영업일 기준 3일 안에 답장드립니다.</p>
+<h2>자주 묻는 질문</h2><ul><li><b>계정을 지우고 싶어요.</b> ${esc(l.deletion?.inApp ?? "앱 › 더보기 › 회원 탈퇴")}에서 바로 지울 수 있습니다. <a href="/account-deletion">계정 삭제 안내</a></li><li><b>개인정보는 어떻게 처리되나요?</b> <a href="/privacy">개인정보처리방침</a>을 확인해 주세요.</li><li><b>이용 조건이 궁금해요.</b> <a href="/terms">서비스 이용약관</a>을 확인해 주세요.</li></ul>
+<h2>Support (English)</h2><p>For help with ${esc(l.appName)}, email <a href="mailto:${esc(l.email)}">${esc(l.email)}</a>. We reply within 3 business days.</p>`,
+  );
+}
+
+const RENDER = { "/terms": terms, "/privacy": privacy, "/account-deletion": accountDeletion, "/support": support };
 
 /** legal.json 내용으로 페이지 HTML 을 만든다 (시험용으로 따로 둔다) */
 export function renderLegal(path, legal) {
@@ -88,7 +98,7 @@ export function renderLegal(path, legal) {
   return fn ? fn(legal) : undefined;
 }
 
-/** GET /terms, /privacy, /account-deletion 이면 HTML 로 답하고 true */
+/** GET /terms, /privacy, /account-deletion, /support 이면 HTML 로 답하고 true */
 export async function handleLegal(req, res, url) {
   if (req.method !== "GET" || !RENDER[url.pathname]) return false;
   const html = renderLegal(url.pathname, await loadLegal());

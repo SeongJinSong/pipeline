@@ -10,6 +10,7 @@ import { describeError } from "../util/errors.js";
 import { exec } from "../util/exec.js";
 import type { Deps } from "./context.js";
 import { apiUrlFor, checkRelease, humanStepsText, postReleaseCheck, type ReleaseCheck } from "./release.js";
+import { postStoreCheck } from "./store.js";
 
 /**
  * 앱 출시 준비 (docs/plans/0022): "@파피 앱 출시 준비해줘" → 대상 고르기 → 레포 Secrets·Expo 프로젝트·설정 PR.
@@ -116,6 +117,8 @@ export async function offerAppSetup(deps: Deps, app: AppRecord, threadTs: string
   );
   // 출시 필수 기능 점검 (docs/plans/0023): 경고만 하고 출시 준비는 막지 않는다
   await postReleaseCheck(deps, app, threadTs);
+  // App Store 제출 준비 점검 (docs/plans/0024): 스토어 정보·라벨 답안·스크린샷. 이것도 막지 않는다
+  await postStoreCheck(deps, app, threadTs, { quietIfNoMobile: true });
 }
 
 /** 버튼 값 `<앱 id>:<ios|android|all>` */

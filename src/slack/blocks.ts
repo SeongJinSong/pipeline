@@ -18,6 +18,7 @@ export const ACTION_APP_SETUP = "app_setup_run";
 export const ACTION_APP_SETUP_CANCEL = "app_setup_cancel";
 export const ACTION_FIRST_IOS_DONE = "first_ios_done";
 export const ACTION_RELEASE_FIX = "release_fix_run";
+export const ACTION_STORE_DRAFT = "store_draft_run";
 export const ACTION_BACKEND_DEPLOY = "backend_deploy_run";
 export const ACTION_BACKEND_DEPLOY_CANCEL = "backend_deploy_cancel";
 
@@ -470,6 +471,21 @@ export function releaseCheckBlocks(appId: number, text: string, withButton: bool
           {
             type: "actions",
             elements: [{ type: "button", action_id: ACTION_RELEASE_FIX, text: { type: "plain_text", text: "빠진 필수 기능 만들기" }, value: String(appId) }],
+          },
+        ]
+      : []),
+  ];
+}
+
+/** App Store 제출 준비 점검표 (docs/plans/0024). 초안으로 고칠 게 있을 때만 버튼. 값은 앱 id */
+export function storeCheckBlocks(appId: number, text: string, withButton: boolean): unknown[] {
+  return [
+    section(text),
+    ...(withButton
+      ? [
+          {
+            type: "actions",
+            elements: [{ type: "button", action_id: ACTION_STORE_DRAFT, text: { type: "plain_text", text: "스토어 정보 초안 만들기" }, value: String(appId) }],
           },
         ]
       : []),

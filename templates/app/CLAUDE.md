@@ -46,3 +46,4 @@ Slack 요청으로 생긴 이슈에는 파이프라인이 요청 문장으로 �
 - 상호·대표자·문의 이메일·수집 항목은 `legal.json`(EC2 백엔드 앱은 `backend/legal.json`)에서만 읽는다. 코드나 화면에 직접 쓰지 않는다. 수집 항목이 바뀌면 같은 PR 에서 그 파일과 `effectiveDate` 를 고친다.
 - 연결 끊기·토큰 철회는 `backend/src/account/` 도우미를 쓴다. 새로 만들지 않는다.
 - 비밀 키(`KAKAO_ADMIN_KEY`, `APPLE_SIGNIN_*`)는 서버 `.env` 에만, README 표에는 이름만 적는다.
+- 스토어 정보·개인정보 라벨 답안·스크린샷은 `store/` 에 둔다 (형식은 `docs/store.md`). 수집하는 데이터가 바뀌는 PR 은 같은 PR 에서 `store/privacy-labels.json` 과 `legal.json` 을 함께 고친다.

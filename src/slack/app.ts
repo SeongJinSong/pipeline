@@ -6,6 +6,7 @@ import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendD
 import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
 import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
 import { startReleaseFix } from "../flows/release.js";
+import { isStoreSubmitRequest, offerStoreSubmit, startStoreDraft } from "../flows/store.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -21,6 +22,7 @@ import { cancelConsoleOp, handleConsoleRequest, parseConsoleRequest, runConsoleO
 import {
   ACTION_APP_SETUP,
   ACTION_RELEASE_FIX,
+  ACTION_STORE_DRAFT,
   ACTION_APP_SETUP_CANCEL,
   ACTION_APPROVE,
   ACTION_DELETE,
@@ -352,6 +354,12 @@ export function createSlackApp(
         void offerAppSetup(full, target, threadTs).catch(fail("app-setup-offer"));
         return;
       }
+      // "스토어 제출 준비해줘": 레포 store/ 점검표와 [스토어 정보 초안 만들기] (docs/plans/0024). 읽기만 해서 누구나
+      if (!images.length && isStoreSubmitRequest(text)) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void offerStoreSubmit(full, target, threadTs).catch(fail("store-offer"));
+        return;
+      }
       // "iOS 빌드해줘" 는 코드 수정이 아니라 [빌드] 확인 버튼 (docs/plans/0016)
       if (!images.length && isIosBuildRequest(text)) {
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
@@ -613,6 +621,7 @@ export function createSlackApp(
     [new RegExp(`^${ACTION_APP_SETUP}:`), runAppSetup],
     [ACTION_FIRST_IOS_DONE, finishFirstIosBuild],
     [ACTION_RELEASE_FIX, startReleaseFix],
+    [ACTION_STORE_DRAFT, startStoreDraft],
   ] as const) {
     app.action(id, async ({ ack, body, action, respond }) => {
       await ack();
