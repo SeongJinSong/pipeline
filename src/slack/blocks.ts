@@ -453,11 +453,13 @@ export function appSetupBlocks(
 }
 
 /** 첫 iOS 빌드 안내와 [완료] (docs/plans/0022) */
-export function firstIosBuildBlocks(appId: number, command: string): unknown[] {
+export function firstIosBuildBlocks(appId: number, [prepare, build]: string[]): unknown[] {
   return [
     section(
-      `*첫 iOS 빌드는 맥에서 한 번* 실행해 주세요. 애플 로그인을 물으면 이 앱을 낼 개발자 계정으로 로그인해요. 인증서와 제출 키는 EAS 에 저장되고, App Store Connect 앱도 이때 만들어져요.\n\`\`\`${command}\`\`\``,
+      "*첫 iOS 빌드는 맥에서 한 번* 실행해 주세요. 애플 로그인을 물으면 이 앱을 낼 개발자 계정으로 로그인해요. 인증서와 제출 키는 EAS 에 저장되고, App Store Connect 앱도 이때 만들어져요.",
     ),
+    section(`*1.* 터미널에 붙여 넣어 앱 코드를 받아요.\n\`\`\`${prepare}\`\`\``),
+    section(`*2.* 끝나면 같은 창에서 빌드해요.\n\`\`\`${build}\`\`\``),
     { type: "context", elements: [{ type: "mrkdwn", text: "TestFlight 제출까지 끝나면 [완료] 를 눌러 주세요. 다음 빌드부터는 Slack 버튼으로 돼요." }] },
     {
       type: "actions",
