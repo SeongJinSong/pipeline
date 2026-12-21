@@ -39,6 +39,11 @@ const schema = z.object({
   CLAUDE_BIN: z.string().default("claude"),
   /** sdk 러너에서 한 번의 코드 수정 작업에 쓸 수 있는 최대 비용(USD) */
   AGENT_MAX_BUDGET_USD: z.coerce.number().default(10),
+  /** 큰 코드 수정을 하위 에이전트로 나눠 병렬로 처리하게 할지 (작은 작업은 에이전트가 혼자 한다, docs/plans/0028) */
+  AGENT_PARALLEL: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
 
   // GitHub
   GITHUB_TOKEN: z.string().min(1),
