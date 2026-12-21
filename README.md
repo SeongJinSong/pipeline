@@ -82,7 +82,7 @@ Node 22+, git 이 필요합니다. 맥북에서 띄워도 되고, 상시 운영�
 
 **GitHub 에서 직접 머지해도 괜찮아요**: 다음에 그 스레드에서 말하거나 [배포] 를 누르면 파피가 알아채서 백엔드 배포를 마저 하고, 새 요청은 main 에서 새 PR 로 이어 가요. 스레드에서 `@파피 배포해줘` 라고 하면 [배포] 버튼을 다시 띄워요 (말만으로 머지하지는 않아요, [0012](docs/plans/0012-merged-outside-followup.md)).
 
-**Slack 에서 배포까지**: 앱 채널에서 `@파피 앱 빌드해줘` → [🍎 iOS → TestFlight] [🤖 Android → Play 내부 테스트] [📲 Android APK (폰 설치용)] [모두 빌드] 중 골라 누르기 ([0018](docs/plans/0018-slack-mrkdwn-build-choices.md), APK 는 [0026](docs/plans/0026-android-apk-build.md)). `@파피 운영 배포해줘` → main 의 `backend/` 를 서버에 올리는 [운영 배포] ([0019](docs/plans/0019-backend-deploy-from-slack.md)). 서버에 이미 돌던 연결 앱 백엔드는 관리자가 한 번 `@파피 백엔드 연결 <포트>` 로 묶으면, 그 뒤 [배포](머지) 때 백엔드도 같이 올라가요.
+**Slack 에서 배포까지**: 앱 채널에서 `@파피 앱 빌드해줘` → [🍎 iOS → TestFlight] [🤖 Android → Play 내부 테스트] [📲 Android APK (폰 설치용)] [⚡ EAS 업데이트 → 깔린 앱] [모두 빌드] 중 골라 누르기 ([0018](docs/plans/0018-slack-mrkdwn-build-choices.md), APK 는 [0026](docs/plans/0026-android-apk-build.md), EAS 업데이트는 앱 레포에 `eas-update.yml` 이 있을 때 [0027](docs/plans/0027-eas-update-button.md)). `@파피 운영 배포해줘` → main 의 `backend/` 를 서버에 올리는 [운영 배포] ([0019](docs/plans/0019-backend-deploy-from-slack.md)). 서버에 이미 돌던 연결 앱 백엔드는 관리자가 한 번 `@파피 백엔드 연결 <포트>` 로 묶으면, 그 뒤 [배포](머지) 때 백엔드도 같이 올라가요.
 
 **휴대폰 앱 출시 준비**: 앱 채널에서 `@파피 앱 출시 준비해줘` → iOS·안드로이드를 고르면 레포 Secrets, Expo 프로젝트, 설정 PR 을 만들어요. 첫 iOS 빌드는 맥에서 한 번, 안드로이드는 Play Console 앱 만들기를 사람이 해요. 관리자만 ([0022](docs/plans/0022-app-release-setup.md)). 시작할 때 출시 필수 기능(앱 안 탈퇴, 약관·개인정보처리방침, Sign in with Apple, 토큰 철회) 점검표를 보여 주고, 빠진 게 있으면 [빠진 필수 기능 만들기] 로 새 스레드에서 수정 요청을 열어요. 설정 PR 뒤에는 사람이 할 일(애플 .p8 키, 서버 `.env`, 새 iOS 빌드, 스토어 URL)을 안내해요 ([0023](docs/plans/0023-release-essentials.md)).
 

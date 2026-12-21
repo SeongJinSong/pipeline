@@ -5,7 +5,7 @@ import { allKeys, cancelIosBuild, declaredInputs, isIosBuildRequest, offerIosBui
 
 const app = { id: 7, slug: "ohusai", repo: "SeongJinSong/ohusai", slack_channel_id: "C1" } as AppRecord;
 
-function fakeDeps(opts: { android?: boolean; files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string; androidYaml?: string; log?: string; playStep?: boolean } = {}) {
+function fakeDeps(opts: { ota?: boolean; android?: boolean; files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string; androidYaml?: string; log?: string; playStep?: boolean } = {}) {
   const posts: Array<{ text: string; threadTs?: string; blocks?: unknown[] }> = [];
   const calls: string[] = [];
   const inputs: Array<Record<string, string>> = [];
@@ -28,6 +28,7 @@ function fakeDeps(opts: { android?: boolean; files?: string[]; workflow?: boolea
       async getContent({ path }: { path: string }) {
         if (path.endsWith("ios-build.yml") && opts.workflow === false) throw new Error("404");
         if (path.endsWith("android-build.yml") && !opts.android) throw new Error("404");
+        if (path.endsWith("eas-update.yml") && !opts.ota) throw new Error("404");
         if (path.endsWith("android-build.yml") && opts.androidYaml) return { data: { content: Buffer.from(opts.androidYaml).toString("base64") } };
         if (path === "mobile/app.json") return { data: { content: Buffer.from(JSON.stringify({ expo: { version: "1.0.0" } })).toString("base64") } };
         return { data: {} };
@@ -215,5 +216,45 @@ describe("안드로이드 APK", () => {
 
   it("APK 요청 문장도 받는다", () => {
     for (const t of ["apk 빌드해줘", "APK 만들어줘", "apk 뽑아줘"]) expect(isIosBuildRequest(t)).toBe(true);
+  });
+});
+
+describe("EAS 업데이트 (docs/plans/0027)", () => {
+  it("eas-update.yml 이 있으면 확인 창이 붙은 버튼이 나오고 [모두 빌드]에는 안 들어간다", async () => {
+    const { deps, posts, calls } = fakeDeps({ ota: true, android: true, androidYaml: "on:\n  workflow_dispatch:\n    inputs:\n      profile:\n        default: production\n" });
+    await offerIosBuild(deps, app, "t1");
+    const blocks = JSON.stringify(posts[0].blocks);
+    expect(blocks).toContain("ios_build_run:ota");
+    expect(blocks).toContain("깔린 앱(TestFlight·APK)에 바로 보내요");
+    expect(blocks).toContain("1~3분");
+    expect(blocks).toContain("ios_build_run:all");
+    const id = valueOf(posts[0].blocks).split(":")[0];
+    await runIosBuild(deps, `${id}:all`, "U1", fast);
+    expect(calls).toHaveLength(2);
+    expect(posts.some((p) => p.text.includes("⚡"))).toBe(false);
+  });
+
+  it("[EAS 업데이트]를 누르면 main 에서 실행하고 껐다 켜라고 알린다", async () => {
+    const { deps, posts, calls } = fakeDeps({ ota: true });
+    await offerIosBuild(deps, app, "t1");
+    const id = valueOf(posts[0].blocks).split(":")[0];
+    await runIosBuild(deps, `${id}:ota`, "U1", fast);
+    expect(calls).toEqual(["dispatch main U1"]);
+    expect(posts.some((p) => p.text.includes("보통 1~3분"))).toBe(true);
+    expect(posts.some((p) => p.text.includes("✅ 업데이트를 올렸어요") && p.threadTs === "t1")).toBe(true);
+  });
+
+  it("워크플로가 없는 앱은 한 줄 안내만", async () => {
+    const { deps, posts } = fakeDeps();
+    await offerIosBuild(deps, app, "t1");
+    const blocks = JSON.stringify(posts[0].blocks);
+    expect(blocks).not.toContain("ios_build_run:ota");
+    expect(blocks).toContain("아직 EAS 업데이트");
+  });
+
+  it("allKeys 는 solo 를 뺀다, 말로도 부른다", () => {
+    expect(allKeys([{ key: "ios" }, { key: "ota", solo: true }])).toEqual(["ios"]);
+    expect(isIosBuildRequest("EAS 업데이트 해줘")).toBe(true);
+    expect(isIosBuildRequest("eas update 올려줘")).toBe(true);
   });
 });
