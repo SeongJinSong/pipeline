@@ -5,10 +5,11 @@ import { allKeys, cancelIosBuild, declaredInputs, isIosBuildRequest, offerIosBui
 
 const app = { id: 7, slug: "ohusai", repo: "SeongJinSong/ohusai", slack_channel_id: "C1" } as AppRecord;
 
-function fakeDeps(opts: { ota?: boolean; android?: boolean; files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string; androidYaml?: string; log?: string; playStep?: boolean } = {}) {
+function fakeDeps(opts: { ota?: boolean; otaAlt?: boolean; android?: boolean; files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string; androidYaml?: string; log?: string; playStep?: boolean } = {}) {
   const posts: Array<{ text: string; threadTs?: string; blocks?: unknown[] }> = [];
   const calls: string[] = [];
   const inputs: Array<Record<string, string>> = [];
+  const workflows: string[] = [];
   let n = 0;
   const notifier: Notifier = {
     async post(_c, text, o = {}) { posts.push({ text, ...o }); return `ts-${++n}`; },
@@ -29,6 +30,7 @@ function fakeDeps(opts: { ota?: boolean; android?: boolean; files?: string[]; wo
         if (path.endsWith("ios-build.yml") && opts.workflow === false) throw new Error("404");
         if (path.endsWith("android-build.yml") && !opts.android) throw new Error("404");
         if (path.endsWith("eas-update.yml") && !opts.ota) throw new Error("404");
+        if (path.endsWith("app-update.yml") && !opts.otaAlt) throw new Error("404");
         if (path.endsWith("android-build.yml") && opts.androidYaml) return { data: { content: Buffer.from(opts.androidYaml).toString("base64") } };
         if (path === "mobile/app.json") return { data: { content: Buffer.from(JSON.stringify({ expo: { version: "1.0.0" } })).toString("base64") } };
         return { data: {} };
@@ -40,8 +42,9 @@ function fakeDeps(opts: { ota?: boolean; android?: boolean; files?: string[]; wo
         if (a.status) return { data: { workflow_runs: opts.active && a.status === "in_progress" ? [{ html_url: "https://gh/run/1" }] : [] } };
         return { data: { workflow_runs: dispatched ? [{ id: 9, html_url: "https://gh/run/9", created_at: new Date().toISOString() }] : [] } };
       },
-      async createWorkflowDispatch(a: { ref: string; inputs: { requested_by: string } }) {
+      async createWorkflowDispatch(a: { ref: string; workflow_id: string; inputs: { requested_by: string } }) {
         calls.push(`dispatch ${a.ref} ${a.inputs.requested_by}`);
+        workflows.push(a.workflow_id);
         inputs.push(a.inputs);
         dispatched = true;
       },
@@ -55,7 +58,7 @@ function fakeDeps(opts: { ota?: boolean; android?: boolean; files?: string[]; wo
     },
   };
   const deps = { notifier, github: { octokit } } as unknown as Deps;
-  return { deps, posts, calls, inputs };
+  return { deps, posts, calls, inputs, workflows };
 }
 
 const valueOf = (blocks: unknown[] | undefined) => JSON.stringify(blocks).match(/"value":"([^"]+)"/)![1];
@@ -242,6 +245,16 @@ describe("EAS 업데이트 (docs/plans/0027)", () => {
     expect(calls).toEqual(["dispatch main U1"]);
     expect(posts.some((p) => p.text.includes("보통 1~3분"))).toBe(true);
     expect(posts.some((p) => p.text.includes("✅ 업데이트를 올렸어요") && p.threadTs === "t1")).toBe(true);
+  });
+
+  it("app-update.yml 이름(포그니)으로도 찾아서 그 파일을 실행한다", async () => {
+    const { deps, posts, calls, workflows } = fakeDeps({ otaAlt: true });
+    await offerIosBuild(deps, app, "t1");
+    expect(JSON.stringify(posts[0].blocks)).toContain("ios_build_run:ota");
+    const id = valueOf(posts[0].blocks).split(":")[0];
+    await runIosBuild(deps, `${id}:ota`, "U1", fast);
+    expect(workflows).toEqual(["app-update.yml"]);
+    expect(calls).toHaveLength(1);
   });
 
   it("워크플로가 없는 앱은 한 줄 안내만", async () => {

@@ -25,3 +25,7 @@
 
 ## 검증
 - `npm run check` 통과 (test/iosbuild.test.ts: 버튼·확인 창, [모두]에서 빠짐, 실행·결과 문구, 워크플로 없을 때 안내, 말로 부르기).
+
+## 후속 (#86)
+- 포그니는 다른 스레드에서 같은 일을 하는 `app-update.yml`(main 머지 때 자동 + workflow_dispatch, 채널 production)을 이미 만들어 두었다. 카드는 `eas-update.yml` 만 찾아 "아직 안 쓴다" 고 잘못 안내했다 (Evan 스크린샷, 2026-12-22).
+- 대상에 `alt` 이름 후보를 두고, 처음 있는 파일을 실행·지켜본다 (`eas-update.yml` → `app-update.yml`).
