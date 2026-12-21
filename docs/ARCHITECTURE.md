@@ -31,6 +31,7 @@ Slack (mujuhoney)
   │    vercel.ts             프로젝트 생성(GitHub 연동), 환경변수, 배포 상태 대기
   ├─ src/flows/iosbuild.ts   앱 채널 "iOS/안드로이드/앱 빌드해줘" 또는 앱 코드가 바뀐 PR 머지 뒤 → 대상 고르기 [iOS]/[Android]/[모두] → 앱 레포 <대상>-build.yml 실행(EAS → TestFlight·Play 내부 테스트) → 결과 알림 (0016~0018)
   ├─ src/flows/appsetup.ts  "앱 출시 준비해줘" → 앱 레포 Secrets·Expo 프로젝트(integrations/expo.ts)·설정 PR → 첫 iOS 빌드 안내·[완료] (0022)
+  ├─ src/flows/release.ts    출시 필수 기능 점검(main 클론 → 문자열로 탈퇴·약관·애플 로그인 찾기) → 점검표·[빠진 필수 기능 만들기](→ requestChange)·사람 할 일 안내 (0023)
   ├─ src/flows/design.ts     (선택) 디피 페르소나: 스토리 → 상세페이지 초안 이미지·문구 (src/design/detailpage.ts, docs/DESIGNER.md)
   ├─ src/flows/review.ts     (선택) 리뷰어 페르소나: push 마다 Codex 리뷰 → 파피 반영 왕복 (docs/REVIEWER.md)
   ├─ src/integrations/codex.ts  `codex exec --sandbox read-only` + JSON 스키마 판정
@@ -38,7 +39,11 @@ Slack (mujuhoney)
   └─ templates/app/          새 앱 템플릿
        web/                  Next.js 15 + Tailwind  → Vercel (rootDirectory=web)
        backend/ infra/       (APPS_BACKEND=lambda) Lambda + API Gateway + DynamoDB (Terraform)
+       legal.json            약관에 들어가는 사업자 정보·수집 항목 (서버 .env LEGAL_* 에서, 0023)
+       docs/release-essentials.md  출시 필수 기능 기준과 구현 순서 (0023)
   └─ templates/ec2/          (APPS_BACKEND=ec2, 기본) 기존 EC2 위 Node 서버 + shared-postgres (docs/plans/0008)
+       backend/src/legal.mjs /terms·/privacy·/account-deletion (backend/legal.json 으로 그림, 0023)
+       backend/src/account/  카카오 unlink·애플 로그인 검증·토큰 철회·구글 철회 도우미 (0023)
        .github/workflows/    main 머지 시 OIDC로 terraform apply → API URL 을 Vercel env 로
        CLAUDE.md             에이전트가 읽는 레포 규칙
 

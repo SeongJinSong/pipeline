@@ -96,6 +96,12 @@ const schema = z.object({
   /** 구글 서비스 계정 키 JSON 파일 경로 (600). 없으면 안드로이드만 막힌다 */
   GOOGLE_PLAY_KEY_FILE: z.string().optional().or(z.literal("").transform(() => undefined)),
 
+  // 새 앱 약관·개인정보처리방침에 들어가는 사업자 정보 (docs/plans/0023). 비밀값 아님, 약관에 공개된다.
+  // `/newapp` 때 앱 레포 legal.json 으로 복사된다. 없으면 [상호] 같은 자리표시자로 남는다
+  LEGAL_COMPANY: z.string().optional().or(z.literal("").transform(() => undefined)),
+  LEGAL_OWNER: z.string().optional().or(z.literal("").transform(() => undefined)),
+  LEGAL_EMAIL: z.string().optional().or(z.literal("").transform(() => undefined)),
+
   // 앱인토스 (선택: 토스 미니앱으로 내는 앱)
   /** 앱인토스 콘솔 워크스페이스 → '키' 메뉴에서 발급한 API 키. 없으면 번들 업로드를 건너뛴다 */
   APPS_IN_TOSS_API_KEY: z.string().optional(),

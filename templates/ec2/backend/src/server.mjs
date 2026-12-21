@@ -2,6 +2,7 @@
 // 바깥 주소: https://api-__APP_SLUG__.__APPS_DOMAIN__ (Cloudflare Tunnel → 127.0.0.1:PORT)
 import { createServer } from "node:http";
 import { query } from "./db.mjs";
+import { handleLegal } from "./legal.mjs";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const ORIGINS = (process.env.CORS_ORIGINS ?? "*").split(",");
@@ -32,6 +33,11 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "OPTIONS") return send(res, req, 204);
     if (url.pathname === "/health") return send(res, req, 200, { ok: true, app: "__APP_SLUG__" });
+    // 약관·개인정보처리방침·계정 삭제 안내 (내용은 backend/legal.json). 앱은 앱 안 브라우저로 연다
+    if (await handleLegal(req, res, url)) return;
+
+    // 로그인을 넣을 때: POST /auth/<제공자> 와 함께 DELETE /me (즉시 삭제 + src/account/ 의 연결 끊기·토큰 철회)를
+    // 같은 PR 에 만든다. 순서와 기준은 docs/release-essentials.md
 
     // 예시 리소스: /items (Slack 요구사항에 맞게 에이전트가 바꾼다. 표는 migrations/ 에)
     if (url.pathname === "/items" && req.method === "GET") {

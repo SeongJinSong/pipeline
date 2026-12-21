@@ -76,6 +76,15 @@ async function addEc2Overlay(dest: string): Promise<void> {
   await appendFile(join(dest, "CLAUDE.md"), await readFile(join(EC2_TEMPLATE_DIR, "CLAUDE.ec2.md"), "utf8"));
   await appendFile(join(dest, "README.md"), await readFile(join(EC2_TEMPLATE_DIR, "README.ec2.md"), "utf8"));
   await appendFile(join(dest, ".gitignore"), "\n# 백엔드\nbackend/node_modules/\n");
+  // 약관 정보는 서버가 띄우니 backend/ 안에 둔다 (배포는 backend/ 만 올린다, docs/plans/0023)
+  const legal = JSON.parse(await readFile(join(dest, "legal.json"), "utf8"));
+  legal.processors = [
+    { name: "Amazon Web Services (서울 리전)", purpose: "서버와 데이터베이스 운영" },
+    { name: "Cloudflare", purpose: "API 접속 경로(터널) 운영" },
+    ...(legal.processors ?? []),
+  ];
+  await writeFile(join(dest, "backend/legal.json"), `${JSON.stringify(legal, null, 2)}\n`);
+  await rm(join(dest, "legal.json"));
 }
 
 /** shared-postgres 의 앱 DB·사용자 이름: app_<slug, - 는 _> (deploy/provision-app-db.sh 와 같은 규칙) */

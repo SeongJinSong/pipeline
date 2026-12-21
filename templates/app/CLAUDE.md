@@ -39,3 +39,10 @@ Slack 요청으로 생긴 이슈에는 파이프라인이 요청 문장으로 �
 - 🟡 `risk:yellow` 기능·화면·문구: 계획 문서와 PR 본문에 핵심만.
 - ⚪ `risk:white` 문서·테스트·정리: 한 줄.
 - 사람이 정해야 해서 멈춘 이슈는 `blocked` 라벨과 막힌 이유를 이슈에 적는다.
+## 출시 필수 (스토어 심사)
+기준과 구현 순서는 `docs/release-essentials.md`. 요약:
+- 로그인을 넣는 PR 은 같은 PR 에 `DELETE /me`(즉시 삭제 + 카카오 연결 끊기·애플/구글 토큰 철회), 더보기 [회원 탈퇴], 가입 화면·더보기의 약관 링크를 넣는다. 위험도는 🔴.
+- iOS 앱에 카카오·구글 같은 제3자 로그인이 있으면 Sign in with Apple 도 넣는다 (`expo-apple-authentication`, `ios.usesAppleSignIn`, `POST /auth/apple`).
+- 상호·대표자·문의 이메일·수집 항목은 `legal.json`(EC2 백엔드 앱은 `backend/legal.json`)에서만 읽는다. 코드나 화면에 직접 쓰지 않는다. 수집 항목이 바뀌면 같은 PR 에서 그 파일과 `effectiveDate` 를 고친다.
+- 연결 끊기·토큰 철회는 `backend/src/account/` 도우미를 쓴다. 새로 만들지 않는다.
+- 비밀 키(`KAKAO_ADMIN_KEY`, `APPLE_SIGNIN_*`)는 서버 `.env` 에만, README 표에는 이름만 적는다.

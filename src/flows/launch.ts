@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { appApiUrl, backendTarget } from "../config.js";
+import { appApiUrl, backendTarget, type Config } from "../config.js";
 import { APPS_IN_TOSS_CONSOLE_URL } from "../integrations/appsintoss.js";
 import { commitAll, configureGitIdentity } from "../integrations/github.js";
 import type { AppSpec, SpecTurn } from "../integrations/claude.js";
@@ -102,6 +102,7 @@ export async function launchApp(
         PROJECT_URL: tracking.project?.url ?? "(없음)",
         APPS_DOMAIN: config.APPS_DOMAIN,
         APP_DB: appDbName(slug),
+        ...legalVars(config),
       },
       { backend: target ?? "none", withToss: toss },
     );
@@ -192,6 +193,17 @@ export async function launchApp(
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
   return appId;
+}
+
+/** 약관에 들어가는 사업자 정보 (docs/plans/0023). 비어 있으면 사람이 채울 자리표시자 */
+export function legalVars(config: Pick<Config, "LEGAL_COMPANY" | "LEGAL_OWNER" | "LEGAL_EMAIL">, today = new Date()) {
+  const json = (v: string) => JSON.stringify(v).slice(1, -1);
+  return {
+    LEGAL_COMPANY: json(config.LEGAL_COMPANY ?? "[상호]"),
+    LEGAL_OWNER: json(config.LEGAL_OWNER ?? "[대표자]"),
+    LEGAL_EMAIL: json(config.LEGAL_EMAIL ?? "[문의 이메일]"),
+    LEGAL_DATE: today.toISOString().slice(0, 10),
+  };
 }
 
 function uniqueSlug(deps: Deps, base: string): string {

@@ -10,3 +10,8 @@
 | 로그 | `ssh pipeline-bot 'sudo journalctl -u app-__APP_SLUG__ -n 100'` |
 
 DB 는 처음 한 번 사람이 만든다 (pipeline 레포 `deploy/README.md` 의 "앱 DB 만들기").
+
+### 약관·탈퇴
+- 약관 페이지: `https://api-__APP_SLUG__.__APPS_DOMAIN__/terms`, `/privacy`, `/account-deletion` (내용은 `backend/legal.json`)
+- 스토어에 넣는 주소: App Store Connect 개인정보 처리방침 URL = `/privacy`, Play 계정 삭제 URL = `/account-deletion`
+- 로그인을 넣으면 서버 `.env` 에 추가: `KAKAO_ADMIN_KEY`(카카오 연결 끊기), `APPLE_TEAM_ID`·`APPLE_BUNDLE_ID`·`APPLE_SIGNIN_KEY_ID`·`APPLE_SIGNIN_PRIVATE_KEY`(애플 로그인). 만드는 법은 `docs/release-essentials.md`
