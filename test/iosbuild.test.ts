@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Deps, Notifier } from "../src/flows/context.js";
 import type { AppRecord } from "../src/store.js";
-import { cancelIosBuild, isIosBuildRequest, offerIosBuild, offerIosBuildAfterMerge, runIosBuild } from "../src/flows/iosbuild.js";
+import { allKeys, cancelIosBuild, declaredInputs, isIosBuildRequest, offerIosBuild, offerIosBuildAfterMerge, runIosBuild } from "../src/flows/iosbuild.js";
 
 const app = { id: 7, slug: "ohusai", repo: "SeongJinSong/ohusai", slack_channel_id: "C1" } as AppRecord;
 
-function fakeDeps(opts: { android?: boolean; files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string } = {}) {
+function fakeDeps(opts: { android?: boolean; files?: string[]; workflow?: boolean; active?: boolean; runs?: Array<{ status: string; conclusion: string | null }>; failStep?: string; androidYaml?: string; log?: string; playStep?: boolean } = {}) {
   const posts: Array<{ text: string; threadTs?: string; blocks?: unknown[] }> = [];
   const calls: string[] = [];
+  const inputs: Array<Record<string, string>> = [];
   let n = 0;
   const notifier: Notifier = {
     async post(_c, text, o = {}) { posts.push({ text, ...o }); return `ts-${++n}`; },
@@ -27,6 +28,7 @@ function fakeDeps(opts: { android?: boolean; files?: string[]; workflow?: boolea
       async getContent({ path }: { path: string }) {
         if (path.endsWith("ios-build.yml") && opts.workflow === false) throw new Error("404");
         if (path.endsWith("android-build.yml") && !opts.android) throw new Error("404");
+        if (path.endsWith("android-build.yml") && opts.androidYaml) return { data: { content: Buffer.from(opts.androidYaml).toString("base64") } };
         if (path === "mobile/app.json") return { data: { content: Buffer.from(JSON.stringify({ expo: { version: "1.0.0" } })).toString("base64") } };
         return { data: {} };
       },
@@ -39,14 +41,20 @@ function fakeDeps(opts: { android?: boolean; files?: string[]; workflow?: boolea
       },
       async createWorkflowDispatch(a: { ref: string; inputs: { requested_by: string } }) {
         calls.push(`dispatch ${a.ref} ${a.inputs.requested_by}`);
+        inputs.push(a.inputs);
         dispatched = true;
       },
       async getWorkflowRun() { return { data: { ...(runs.shift() ?? { status: "in_progress", conclusion: null }), html_url: "https://gh/run/9" } }; },
-      async listJobsForWorkflowRun() { return { data: { jobs: [{ steps: [{ name: "타입 검사", conclusion: opts.failStep ? "failure" : "success" }] }] } }; },
+      async listJobsForWorkflowRun() {
+        const steps = [{ name: "타입 검사", conclusion: opts.failStep ? "failure" : "success" }];
+        if (opts.playStep) steps.push({ name: "Play 내부 테스트에 올리기", conclusion: "success" });
+        return { data: { jobs: [{ id: 1, steps }] } };
+      },
+      async downloadJobLogsForWorkflowRun() { return { data: opts.log ?? "" }; },
     },
   };
   const deps = { notifier, github: { octokit } } as unknown as Deps;
-  return { deps, posts, calls };
+  return { deps, posts, calls, inputs };
 }
 
 const valueOf = (blocks: unknown[] | undefined) => JSON.stringify(blocks).match(/"value":"([^"]+)"/)![1];
@@ -153,5 +161,59 @@ describe("offerIosBuildAfterMerge", () => {
     await offerIosBuildAfterMerge(deps, app, "t1", 21);
     expect(posts.at(-1)!.text).toContain("이미 앱 빌드가 돌고 있어요");
     expect(posts.at(-1)!.blocks).toBeUndefined();
+  });
+});
+
+const APP_YAML = `on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "preview = APK"
+        type: choice
+        options: [preview, production]
+
+jobs: {}
+`;
+
+describe("안드로이드 APK", () => {
+  it("워크플로 입력 이름을 읽는다", () => {
+    expect([...declaredInputs(APP_YAML)!]).toEqual(["profile"]);
+    expect(declaredInputs("on:\n  workflow_dispatch:\n    inputs:\n      requested_by:\n        default: ''\n      profile:\n        default: preview\n")).toEqual(new Set(["requested_by", "profile"]));
+    expect(declaredInputs("on:\n  workflow_dispatch:\njobs: {}\n")).toEqual(new Set());
+    expect(declaredInputs("")).toBeUndefined();
+  });
+
+  it("profile 입력이 있으면 [APK] 버튼, 누르면 선언된 입력만 보내고 APK 링크를 알린다", async () => {
+    const log = "2026 https://expo.dev/accounts/mujuhoney/projects/pogni/builds/0a1b-2c3d\n2026 https://expo.dev/artifacts/eas/abc123.apk\n";
+    const { deps, posts, inputs } = fakeDeps({ android: true, androidYaml: APP_YAML, log });
+    await offerIosBuild(deps, app, "t1");
+    const blocks = JSON.stringify(posts[0].blocks);
+    expect(blocks).toContain("ios_build_run:apk");
+    const id = valueOf(posts[0].blocks).split(":")[0];
+    await runIosBuild(deps, `${id}:apk`, "U1", fast);
+    expect(inputs).toEqual([{ profile: "preview" }]);
+    expect(posts.at(-1)!.text).toContain("https://expo.dev/artifacts/eas/abc123.apk");
+    expect(posts.at(-1)!.text).toContain("builds/0a1b-2c3d");
+  });
+
+  it("Play 업로드 단계가 없는 레포의 AAB 빌드는 직접 올리라고 안내한다", async () => {
+    const { deps, posts, inputs } = fakeDeps({ android: true, androidYaml: APP_YAML, log: "https://expo.dev/artifacts/eas/x.aab" });
+    await offerIosBuild(deps, app, "t1");
+    const id = valueOf(posts[0].blocks).split(":")[0];
+    await runIosBuild(deps, `${id}:android`, "U1", fast);
+    expect(inputs).toEqual([{ profile: "production" }]);
+    expect(posts.at(-1)!.text).toContain("Play Console");
+    expect(posts.at(-1)!.text).toContain("x.aab");
+  });
+
+  it("profile 입력이 없는 (템플릿) 워크플로면 APK 는 못 고르고, [모두]는 AAB·APK 를 같이 돌리지 않는다", async () => {
+    const { deps, posts } = fakeDeps({ android: true, playStep: true });
+    await offerIosBuild(deps, app, "t1");
+    expect(JSON.stringify(posts[0].blocks)).not.toContain("ios_build_run:apk");
+    expect(allKeys([{ key: "ios" }, { key: "android", group: "android" }, { key: "apk", group: "android" }])).toEqual(["ios", "android"]);
+  });
+
+  it("APK 요청 문장도 받는다", () => {
+    for (const t of ["apk 빌드해줘", "APK 만들어줘", "apk 뽑아줘"]) expect(isIosBuildRequest(t)).toBe(true);
   });
 });

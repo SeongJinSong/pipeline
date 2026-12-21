@@ -362,6 +362,8 @@ export interface BuildChoice {
   available: boolean;
   /** 못 고르는 이유 (워크플로 없음·이미 빌드 중) */
   note?: string;
+  /** 같은 워크플로를 쓰는 대상 묶음 ([모두] 는 묶음마다 하나) */
+  group?: string;
 }
 
 /**
@@ -383,7 +385,7 @@ export function iosBuildBlocks(id: string, info: { repo: string; version?: strin
     text: { type: "plain_text", text: c.label },
     value: `${id}:${c.key}`,
   }));
-  if (ready.length > 1) {
+  if (new Set(ready.map((c) => c.group ?? c.key)).size > 1) {
     buttons.push({ type: "button", action_id: `${ACTION_IOS_BUILD}:all`, text: { type: "plain_text", text: "모두 빌드" }, value: `${id}:all` });
   }
   return [
@@ -393,7 +395,7 @@ export function iosBuildBlocks(id: string, info: { repo: string; version?: strin
       elements: [
         {
           type: "mrkdwn",
-          text: ["main 에 합쳐진 코드만 빌드해요. 테스트 배포(TestFlight·Play 내부 테스트)까지만 올리고, 스토어 정식 출시는 사람이 해요.", ...notes].join("\n"),
+          text: ["main 에 합쳐진 코드만 빌드해요. 테스트 배포(TestFlight·Play 내부 테스트·폰 설치용 APK)까지만 만들고, 스토어 정식 출시는 사람이 해요.", ...notes].join("\n"),
         },
       ],
     },
