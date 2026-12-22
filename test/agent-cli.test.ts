@@ -65,3 +65,35 @@ it("에러 result 는 ok=false", () => {
   c.push({ type: "result", subtype: "error_max_turns", total_cost_usd: 1, num_turns: 150 });
   expect(c.finish()).toMatchObject({ ok: false, turns: 150 });
 });
+
+describe("큰 작업 병렬 처리 (docs/plans/0028)", () => {
+  it("parallel=true 면 Task 를 허용하고 나누는 기준을 붙인다", () => {
+    const args = claudeCliArgs({ prompt: "p", model: "m", parallel: true });
+    const allowed = args[args.indexOf("--allowedTools") + 1].split(",");
+    const denied = args[args.indexOf("--disallowedTools") + 1].split(",");
+    const append = args[args.indexOf("--append-system-prompt") + 1];
+    expect(allowed).toContain("Task");
+    expect(denied).not.toContain("Task");
+    expect(append).toContain("혼자 한다");
+    expect(append).toContain("한 응답에서 Task 를 여러 번");
+  });
+
+  it("parallel=false 면 Task 를 막고 기준도 붙이지 않는다", () => {
+    const args = claudeCliArgs({ prompt: "p", model: "m", parallel: false });
+    expect(args[args.indexOf("--allowedTools") + 1].split(",")).not.toContain("Task");
+    expect(args[args.indexOf("--disallowedTools") + 1].split(",")).toContain("Task");
+    expect(args[args.indexOf("--append-system-prompt") + 1]).not.toContain("Task");
+  });
+
+  it("하위 에이전트에게 맡긴 일과 하위 에이전트의 도구 사용을 진행 상황에서 구분한다", () => {
+    const lines: string[] = [];
+    const c = new AgentStreamCollector((l) => lines.push(l));
+    c.push({ type: "assistant", message: { content: [{ type: "tool_use", name: "Task", input: { description: "백엔드 API" } }] } });
+    c.push({
+      type: "assistant",
+      parent_tool_use_id: "toolu_1",
+      message: { content: [{ type: "tool_use", name: "Edit", input: { file_path: "server/api.ts" } }] },
+    });
+    expect(lines).toEqual(["🧩 나눠 맡김: 백엔드 API", "  ↳ ✏️ server/api.ts"]);
+  });
+});

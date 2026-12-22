@@ -150,6 +150,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       maxBudgetUsd: config.AGENT_MAX_BUDGET_USD,
       runner: config.AGENT_RUNNER,
       claudeBin: config.CLAUDE_BIN,
+      parallel: config.AGENT_PARALLEL,
       prompt:
         (fromReview ? buildReviewFixPrompt(app, change, request, reviewRound) : buildPrompt(app, change, request, continuing)) +
         (followUp ? followUpPrompt(followUp, carried) : "") +
