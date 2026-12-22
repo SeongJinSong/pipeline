@@ -113,6 +113,8 @@ const schema = z.object({
   ASC_KEY_DIR: z.string().default("/home/pipeline/asc"),
   /** 심사 연락처 전화번호 (App Store Connect 심사 정보에 필수, 공개되지 않음). 레포에는 넣지 않는다 */
   ASC_REVIEW_PHONE: z.string().optional().or(z.literal("").transform(() => undefined)),
+  /** 심사 상태 확인 주기(분, docs/plans/0027). 0 이면 끈다 */
+  ASC_REVIEW_POLL_MINUTES: z.coerce.number().int().min(0).default(30),
 
   // 새 앱 약관·개인정보처리방침에 들어가는 사업자 정보 (docs/plans/0023). 비밀값 아님, 약관에 공개된다.
   // `/newapp` 때 앱 레포 legal.json 으로 복사된다. 없으면 [상호] 같은 자리표시자로 남는다

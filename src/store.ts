@@ -125,6 +125,24 @@ export interface DesignRecord {
   created_at: string;
 }
 
+/** App Store 심사 제출 추적 (docs/plans/0027). 파피가 제출했거나 `심사 상태` 로 지켜보기 시작한 것 */
+export interface StoreReviewRecord {
+  id: number;
+  app_id: number;
+  asc_app_id: string;
+  /** reviewSubmissions id (없으면 버전만 본다) */
+  submission_id: string | null;
+  version_id: string;
+  version_string: string;
+  channel_id: string;
+  thread_ts: string;
+  /** 마지막으로 알린 상태 (`제출:버전` 상태를 이어 붙인 값) */
+  last_state: string;
+  /** watching | closed */
+  status: string;
+  created_at: string;
+}
+
 export class Store {
   private db: Database.Database;
 
@@ -214,6 +232,19 @@ export class Store {
         created_by TEXT NOT NULL,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(channel_id, thread_ts)
+      );
+      CREATE TABLE IF NOT EXISTS store_reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        app_id INTEGER NOT NULL,
+        asc_app_id TEXT NOT NULL,
+        submission_id TEXT,
+        version_id TEXT NOT NULL,
+        version_string TEXT NOT NULL DEFAULT '',
+        channel_id TEXT NOT NULL,
+        thread_ts TEXT NOT NULL,
+        last_state TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'watching',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
     `);
     // 고치던 중에 봇이 꺼졌으면 앞의 추천안으로 되돌린다
@@ -420,6 +451,34 @@ export class Store {
       this.db.prepare("UPDATE drafts SET app_id = NULL WHERE app_id = ?").run(id);
       this.db.prepare("DELETE FROM apps WHERE id = ?").run(id);
     })();
+  }
+
+  /** 같은 버전을 이미 지켜보고 있으면 그 기록의 스레드·제출 id 를 새것으로 바꾼다 */
+  watchStoreReview(r: Pick<StoreReviewRecord, "app_id" | "asc_app_id" | "submission_id" | "version_id" | "version_string" | "channel_id" | "thread_ts" | "last_state">): StoreReviewRecord {
+    const cur = this.db.prepare(`SELECT * FROM store_reviews WHERE app_id = ? AND version_id = ? AND status = 'watching'`).get(r.app_id, r.version_id) as StoreReviewRecord | undefined;
+    if (cur) {
+      this.updateStoreReview(cur.id, { submission_id: r.submission_id ?? cur.submission_id, channel_id: r.channel_id, thread_ts: r.thread_ts, last_state: r.last_state });
+      return this.getStoreReview(cur.id)!;
+    }
+    const info = this.db
+      .prepare(`INSERT INTO store_reviews (app_id, asc_app_id, submission_id, version_id, version_string, channel_id, thread_ts, last_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(r.app_id, r.asc_app_id, r.submission_id, r.version_id, r.version_string, r.channel_id, r.thread_ts, r.last_state);
+    return this.getStoreReview(Number(info.lastInsertRowid))!;
+  }
+
+  updateStoreReview(id: number, patch: Partial<Omit<StoreReviewRecord, "id">>): void {
+    const keys = Object.keys(patch);
+    if (!keys.length) return;
+    const sets = keys.map((k) => `${k} = @${k}`).join(", ");
+    this.db.prepare(`UPDATE store_reviews SET ${sets} WHERE id = @id`).run({ ...patch, id });
+  }
+
+  getStoreReview(id: number): StoreReviewRecord | undefined {
+    return this.db.prepare(`SELECT * FROM store_reviews WHERE id = ?`).get(id) as StoreReviewRecord | undefined;
+  }
+
+  listWatchedStoreReviews(): StoreReviewRecord[] {
+    return this.db.prepare(`SELECT * FROM store_reviews WHERE status = 'watching' ORDER BY id`).all() as StoreReviewRecord[];
   }
 
   close(): void {

@@ -24,6 +24,9 @@ export const ACTION_RELEASE_FIX = "release_fix_run";
 export const ACTION_STORE_DRAFT = "store_draft_run";
 export const ACTION_STORE_SYNC = "store_sync_run";
 export const ACTION_STORE_BUILD = "store_build_pick";
+export const ACTION_REVIEW_SUBMIT = "store_review_submit";
+export const ACTION_REVIEW_CANCEL = "store_review_cancel";
+export const ACTION_REVIEW_RELEASE = "store_review_release";
 export const ACTION_BACKEND_DEPLOY = "backend_deploy_run";
 export const ACTION_BACKEND_DEPLOY_CANCEL = "backend_deploy_cancel";
 
@@ -575,6 +578,68 @@ export function storeBuildBlocks(text: string, builds: Array<{ number: string; v
         ]
       : [{ type: "context", elements: [{ type: "mrkdwn", text: "처리가 끝난 빌드가 없어요. `@파피 iOS 빌드해줘` 로 빌드를 낸 뒤 다시 눌러 주세요." }] }]),
   ];
+}
+
+const confirmDialog = (title: string, text: string, ok: string) => ({
+  title: { type: "plain_text", text: title },
+  text: { type: "mrkdwn", text },
+  confirm: { type: "plain_text", text: ok },
+  deny: { type: "plain_text", text: "닫기" },
+});
+
+/** 제출 전 검사 결과와 [심사 제출] (docs/plans/0027). value 가 없으면 버튼 없이 */
+export function reviewSubmitBlocks(text: string, value?: string): unknown[] {
+  return [
+    section(text),
+    ...(value
+      ? [
+          {
+            type: "actions",
+            elements: [
+              {
+                type: "button",
+                action_id: ACTION_REVIEW_SUBMIT,
+                style: "primary",
+                text: { type: "plain_text", text: "심사 제출" },
+                value,
+                confirm: confirmDialog("애플 심사에 제출할까요?", "지금 App Store Connect 에 있는 문구·스크린샷·빌드 그대로 애플 심사에 보내요. 심사 중에는 내용을 고칠 수 없어요 (취소는 [제출 취소]).", "제출"),
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
+}
+
+/** 심사 상태 알림과 [제출 취소]·[출시] (docs/plans/0027). 값은 store_reviews id */
+export function reviewStatusBlocks(text: string, o: { cancel?: string; release?: string }): unknown[] {
+  const elements = [
+    ...(o.release
+      ? [
+          {
+            type: "button",
+            action_id: ACTION_REVIEW_RELEASE,
+            style: "primary",
+            text: { type: "plain_text", text: "출시" },
+            value: o.release,
+            confirm: confirmDialog("App Store 에 출시할까요?", "누르면 몇 시간 안에 모든 사람이 App Store 에서 받을 수 있어요. 되돌리려면 판매 중단을 해야 해요.", "출시"),
+          },
+        ]
+      : []),
+    ...(o.cancel
+      ? [
+          {
+            type: "button",
+            action_id: ACTION_REVIEW_CANCEL,
+            style: "danger",
+            text: { type: "plain_text", text: "제출 취소" },
+            value: o.cancel,
+            confirm: confirmDialog("심사 제출을 취소할까요?", "애플 심사 대기열에서 빠져요. 다시 제출하면 처음부터 기다려요.", "취소하기"),
+          },
+        ]
+      : []),
+  ];
+  return [section(text), ...(elements.length ? [{ type: "actions", elements }] : [])];
 }
 
 export const settledNote = (text: string): unknown[] => [section(text)];
