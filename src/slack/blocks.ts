@@ -1,9 +1,12 @@
+import type { ChangePlan } from "../flows/propose.js";
 import type { AppSpec } from "../integrations/claude.js";
 import type { AppRecord, ChangeRecord } from "../store.js";
 import type { ConsoleAction } from "../integrations/tossconsole.js";
 
 export const ACTION_APPROVE = "change_approve";
 export const ACTION_REJECT = "change_reject";
+export const ACTION_PROPOSAL_GO = "proposal_go";
+export const ACTION_PROPOSAL_STOP = "proposal_stop";
 export const ACTION_DELETE = "app_delete";
 export const ACTION_DRAFT_LAUNCH = "draft_launch";
 export const ACTION_DRAFT_CANCEL = "draft_cancel";
@@ -351,6 +354,27 @@ export function ideaConfirmBlocks(id: string, idea: string, opts: { console: boo
           text: { type: "plain_text", text: "아니요" },
           value: id,
         },
+      ],
+    },
+  ];
+}
+
+/** 개발 전 추천안: 현재 상황 → 추천 → 다른 방법, [이대로 개발] [그만두기] (docs/plans/0029) */
+export function proposalBlocks(id: number, plan: ChangePlan, head?: string): unknown[] {
+  const list = (items: string[]) => items.map((i) => `• ${i}`).join("\n");
+  const intro = [head, plan.reply].filter(Boolean).join("\n");
+  return [
+    ...(intro ? [section(intro)] : []),
+    section(`*현재*\n${plan.current}`),
+    section(`*추천*\n${plan.recommendation}`),
+    ...(plan.notes.length ? [section(`*알아 두실 점*\n${list(plan.notes)}`)] : []),
+    ...(plan.alternatives.length ? [section(`*다른 방법*\n${list(plan.alternatives)}`)] : []),
+    { type: "context", elements: [{ type: "mrkdwn", text: "바꾸고 싶은 게 있으면 이 스레드에 답해 주세요. 추천안을 고쳐서 다시 보여 드려요." }] },
+    {
+      type: "actions",
+      elements: [
+        { type: "button", action_id: ACTION_PROPOSAL_GO, style: "primary", text: { type: "plain_text", text: "이대로 개발" }, value: String(id) },
+        { type: "button", action_id: ACTION_PROPOSAL_STOP, text: { type: "plain_text", text: "그만두기" }, value: String(id) },
       ],
     },
   ];

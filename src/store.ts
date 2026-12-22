@@ -84,6 +84,28 @@ export interface DraftRecord {
   created_at: string;
 }
 
+/** 개발 전에 보여 준 추천안 (docs/plans/0029). revising: 사람 말대로 고치는 중이라 버튼을 받지 않는다 */
+export type ProposalStatus = "open" | "revising" | "approved" | "cancelled";
+
+export interface ProposalRecord {
+  id: number;
+  app_id: number;
+  slack_thread_ts: string;
+  requested_by: string;
+  /** 처음 요청 */
+  request: string;
+  /** ChangePlan JSON (지금 추천안) */
+  plan_json: string;
+  /** ProposalTurn[] JSON: 추천안을 두고 오간 대화 */
+  history_json: string;
+  /** 요청에 붙은 이미지 (Slack 파일 정보 JSON 배열) */
+  images_json: string;
+  /** 버튼이 달린 추천안 메시지 ts */
+  message_ts: string | null;
+  status: ProposalStatus;
+  created_at: string;
+}
+
 /** 디피 상세페이지 스레드 (docs/plans/0013) */
 export interface DesignRecord {
   id: number;
@@ -166,6 +188,20 @@ export class Store {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       CREATE INDEX IF NOT EXISTS reviews_change ON reviews(change_id);
+      CREATE TABLE IF NOT EXISTS proposals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        app_id INTEGER NOT NULL REFERENCES apps(id),
+        slack_thread_ts TEXT NOT NULL,
+        requested_by TEXT NOT NULL,
+        request TEXT NOT NULL,
+        plan_json TEXT NOT NULL DEFAULT '{}',
+        history_json TEXT NOT NULL DEFAULT '[]',
+        images_json TEXT NOT NULL DEFAULT '[]',
+        message_ts TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS proposals_thread ON proposals(app_id, slack_thread_ts);
       CREATE TABLE IF NOT EXISTS designs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         channel_id TEXT NOT NULL,
@@ -180,6 +216,8 @@ export class Store {
         UNIQUE(channel_id, thread_ts)
       );
     `);
+    // 고치던 중에 봇이 꺼졌으면 앞의 추천안으로 되돌린다
+    this.db.exec("UPDATE proposals SET status = 'open' WHERE status = 'revising'");
     // 이전 버전 DB 마이그레이션
     const appCols = (this.db.prepare("PRAGMA table_info(apps)").all() as Array<{ name: string }>).map((c) => c.name);
     if (!appCols.includes("connected")) this.db.exec("ALTER TABLE apps ADD COLUMN connected INTEGER NOT NULL DEFAULT 0");
@@ -282,6 +320,36 @@ export class Store {
       .get(appId, threadTs) as ChangeRecord | undefined;
   }
 
+  createProposal(p: Pick<ProposalRecord, "app_id" | "slack_thread_ts" | "requested_by" | "request">): ProposalRecord {
+    const info = this.db
+      .prepare(`INSERT INTO proposals (app_id, slack_thread_ts, requested_by, request) VALUES (?, ?, ?, ?)`)
+      .run(p.app_id, p.slack_thread_ts, p.requested_by, p.request);
+    return this.getProposal(Number(info.lastInsertRowid))!;
+  }
+
+  updateProposal(id: number, patch: Partial<Omit<ProposalRecord, "id">>): void {
+    const keys = Object.keys(patch);
+    if (!keys.length) return;
+    const sets = keys.map((k) => `${k} = @${k}`).join(", ");
+    this.db.prepare(`UPDATE proposals SET ${sets} WHERE id = @id`).run({ ...patch, id });
+  }
+
+  /** 상태가 from 일 때만 to 로 바꾼다. 바꿨으면 true (버튼 두 번 누르기 방지) */
+  moveProposal(id: number, from: ProposalStatus, to: ProposalStatus): boolean {
+    return this.db.prepare(`UPDATE proposals SET status = ? WHERE id = ? AND status = ?`).run(to, id, from).changes === 1;
+  }
+
+  getProposal(id: number): ProposalRecord | undefined {
+    return this.db.prepare(`SELECT * FROM proposals WHERE id = ?`).get(id) as ProposalRecord | undefined;
+  }
+
+  /** 이 스레드에서 답을 기다리는 추천안 */
+  getOpenProposal(appId: number, threadTs: string): ProposalRecord | undefined {
+    return this.db
+      .prepare(`SELECT * FROM proposals WHERE app_id = ? AND slack_thread_ts = ? AND status IN ('open','revising') ORDER BY id DESC LIMIT 1`)
+      .get(appId, threadTs) as ProposalRecord | undefined;
+  }
+
   addReview(r: Pick<ReviewRecord, "change_id" | "round" | "verdict" | "summary" | "findings_json" | "head_sha">): ReviewRecord {
     const info = this.db
       .prepare(
@@ -348,6 +416,7 @@ export class Store {
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM reviews WHERE change_id IN (SELECT id FROM changes WHERE app_id = ?)").run(id);
       this.db.prepare("DELETE FROM changes WHERE app_id = ?").run(id);
+      this.db.prepare("DELETE FROM proposals WHERE app_id = ?").run(id);
       this.db.prepare("UPDATE drafts SET app_id = NULL WHERE app_id = ?").run(id);
       this.db.prepare("DELETE FROM apps WHERE id = ?").run(id);
     })();

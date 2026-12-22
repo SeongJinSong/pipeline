@@ -8,6 +8,8 @@ export interface AgentRunResult {
   summary: string;
   costUsd: number;
   turns: number;
+  /** readOnly 의 schema 로 받은 결과 (호출한 쪽에서 검증한다) */
+  structured?: unknown;
 }
 
 /**
@@ -38,6 +40,11 @@ export interface AgentRunOptions {
    * true: Task 를 허용하고 나눌지 말지 판단 기준을 프롬프트에 붙인다. false: Task 를 막는다.
    */
   parallel?: boolean;
+  /**
+   * 코드를 고치지 않고 읽기만 해서 schema 모양의 JSON 을 돌려준다 (docs/plans/0029).
+   * 파일 쓰기·셸 도구가 아예 없고, 코드 수정용 시스템 프롬프트 대신 system 을 붙인다.
+   */
+  readOnly?: { system: string; schema: Record<string, unknown> };
 }
 
 export const SYSTEM_APPEND = `
@@ -82,6 +89,8 @@ export const PARALLEL_APPEND = `
   · 마지막 응답에 몇 갈래로 나눠 했는지 한 줄 적는다.`;
 
 export const ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "TodoWrite"];
+/** readOnly 실행에 여는 기본 도구 */
+export const READ_ONLY_TOOLS = ["Read", "Glob", "Grep"];
 export const DISALLOWED_TOOLS = [
   "Bash(git push:*)",
   "Bash(gh:*)",
@@ -122,10 +131,15 @@ export function agentEnv(base: NodeJS.ProcessEnv, { keepApiKey }: { keepApiKey: 
   return env;
 }
 const MAX_TURNS = 150;
+const READ_ONLY_MAX_TURNS = 60;
 
 /** 기본 도구 + 붙인 도구 서버의 모든 도구(mcp__<이름>) (+ parallel 이면 하위 에이전트 Task) */
 export function allowedTools(mcp?: Record<string, unknown>, parallel?: boolean): string[] {
   return [...ALLOWED_TOOLS, ...(parallel ? ["Task"] : []), ...Object.keys(mcp ?? {}).map((name) => `mcp__${name}`)];
+}
+
+function readOnlyAllowed(mcp?: Record<string, unknown>): string[] {
+  return [...READ_ONLY_TOOLS, ...Object.keys(mcp ?? {}).map((name) => `mcp__${name}`)];
 }
 
 /** parallel=false 면 하위 에이전트(Task)도 막는다. 지정하지 않으면(undefined) CLI 기본 그대로 */
@@ -167,6 +181,7 @@ export class AgentStreamCollector {
       if (msg.subtype === "success") {
         this.result.ok = !msg.is_error;
         this.result.summary = String(msg.result ?? "");
+        if (msg.structured_output !== undefined) this.result.structured = msg.structured_output;
       } else {
         this.result.ok = false;
         this.result.summary = `에이전트가 작업을 끝내지 못했어요 (${String(msg.subtype)}).`;
@@ -185,6 +200,7 @@ export class AgentStreamCollector {
 
 async function runWithSdk(opts: AgentRunOptions): Promise<AgentRunResult> {
   const collector = new AgentStreamCollector(opts.onProgress);
+  const ro = opts.readOnly;
   const stream = query({
     prompt: opts.prompt,
     options: {
@@ -195,12 +211,13 @@ async function runWithSdk(opts: AgentRunOptions): Promise<AgentRunResult> {
       settingSources: ["project"],
       mcpServers: opts.mcpServers ?? {},
       strictMcpConfig: true,
-      systemPrompt: { type: "preset", preset: "claude_code", append: systemAppend(opts.parallel) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: ro ? ro.system : systemAppend(opts.parallel) },
       // 파일 수정과 빌드/테스트 실행은 사람 확인 없이 허용. 배포·머지는 Slack 버튼으로만.
-      permissionMode: "acceptEdits",
-      allowedTools: allowedTools(opts.mcpServers, opts.parallel),
+      permissionMode: ro ? "default" : "acceptEdits",
+      ...(ro ? { tools: READ_ONLY_TOOLS, outputFormat: { type: "json_schema" as const, schema: ro.schema } } : {}),
+      allowedTools: ro ? readOnlyAllowed(opts.mcpServers) : allowedTools(opts.mcpServers, opts.parallel),
       disallowedTools: disallowedTools(opts.parallel),
-      maxTurns: MAX_TURNS,
+      maxTurns: ro ? READ_ONLY_MAX_TURNS : MAX_TURNS,
       maxBudgetUsd: opts.maxBudgetUsd,
     },
   });
@@ -209,8 +226,9 @@ async function runWithSdk(opts: AgentRunOptions): Promise<AgentRunResult> {
 }
 
 /** `claude -p` 에 넘길 인자. 테스트에서 검증할 수 있게 분리. */
-export function claudeCliArgs(opts: Pick<AgentRunOptions, "prompt" | "model" | "mcpServers" | "parallel">): string[] {
+export function claudeCliArgs(opts: Pick<AgentRunOptions, "prompt" | "model" | "mcpServers" | "parallel" | "readOnly">): string[] {
   const mcp = opts.mcpServers && Object.keys(opts.mcpServers).length ? opts.mcpServers : undefined;
+  const ro = opts.readOnly;
   return [
     "-p",
     opts.prompt,
@@ -220,13 +238,14 @@ export function claudeCliArgs(opts: Pick<AgentRunOptions, "prompt" | "model" | "
     "--model",
     opts.model,
     "--permission-mode",
-    "acceptEdits",
+    ro ? "default" : "acceptEdits",
+    ...(ro ? ["--tools", READ_ONLY_TOOLS.join(","), "--json-schema", JSON.stringify(ro.schema)] : []),
     "--allowedTools",
-    allowedTools(mcp, opts.parallel).join(","),
+    (ro ? readOnlyAllowed(mcp) : allowedTools(mcp, opts.parallel)).join(","),
     "--disallowedTools",
     disallowedTools(opts.parallel).join(","),
     "--max-turns",
-    String(MAX_TURNS),
+    String(ro ? READ_ONLY_MAX_TURNS : MAX_TURNS),
     "--setting-sources",
     "project",
     // 서버에 등록된 앱인토스 콘솔 MCP(토스 계정 권한)를 코드 수정 에이전트에는 열지 않는다
@@ -234,7 +253,7 @@ export function claudeCliArgs(opts: Pick<AgentRunOptions, "prompt" | "model" | "
     "--strict-mcp-config",
     ...(mcp ? ["--mcp-config", JSON.stringify({ mcpServers: mcp })] : []),
     "--append-system-prompt",
-    systemAppend(opts.parallel),
+    ro ? ro.system : systemAppend(opts.parallel),
   ];
 }
 
