@@ -9,11 +9,11 @@ date: 2026-11-28
 
 | 이슈 | 제목 | 영역 | 위험도 | 선행 / 막힘 |
 |---|---|---|---|---|
+| #92 | App Store 제출 ③: 제출 전 검사·[심사 제출]·심사 결과 알림·[출시] | bot | 🔴 | 0030 PR, 병합 후 update.sh |
 | #90 | 새 기능 요청은 현황·추천안을 먼저 보여 주고 확인받은 뒤 개발하기 | bot | 🟡 | 0029 PR, 병합 후 update.sh |
 | #88 | 파피가 큰 작업을 나눠서 병렬로 처리하고 취합하기 | bot | 🟡 | 0028 PR, 병합 후 update.sh |
 | #86 | EAS 업데이트 버튼이 포그니의 app-update.yml 을 못 찾음 | bot | 🟡 | 0027 후속 PR |
 | #84 | 앱 배포 버튼에 EAS 업데이트(코드만 빠르게 반영) 추가 | bot | 🟡 | 0027 PR, 앱 레포에 eas-update.yml 필요 (오후사이 먼저) |
-| #80 | App Store 제출 준비 ②: App Store Connect 반영·빌드 선택·스크린샷 업로드 | bot | 🔴 | 0025 PR, 병합 후 ASC 키 파일·.env + update.sh |
 | #82 | 앱 빌드 카드에 안드로이드 APK(폰 설치용) 버튼 | bot | 🟡 | 0026 PR, 병합 후 update.sh |
 | #41 | 파피·리비가 작업 서버에서 휴대폰 화면 스크린샷을 찍고 Slack 에 올리기 | infra | 🔴 | 0011 PR, 병합 후 update.sh + Slack files:write |
 | #42 | GitHub 에서 직접 머지된 PR 을 알아채고 후속 PR·백엔드 배포하기 | bot | 🟡 | 0012 PR (#41 과 같은 PR) |

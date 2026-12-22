@@ -302,7 +302,7 @@ export interface Clicked {
   threadTs: string;
 }
 
-async function keysClient(deps: Deps, ascAppId: string): Promise<AscClient> {
+export async function keysClient(deps: Deps, ascAppId: string): Promise<AscClient> {
   const { keys, problems } = await loadAscKeys(deps.config);
   if (!keys.length) throw new Error(`App Store Connect 키를 읽지 못했어요. ${problems.join(" / ")}`);
   const c = await clientForApp(keys, ascAppId, deps.fetch ?? fetch);

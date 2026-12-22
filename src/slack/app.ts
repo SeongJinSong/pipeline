@@ -8,6 +8,16 @@ import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } fr
 import { startReleaseFix } from "../flows/release.js";
 import { isStoreSubmitRequest, offerStoreSubmit, startStoreDraft } from "../flows/store.js";
 import { runStoreBuild, runStoreSync } from "../flows/storesync.js";
+import {
+  isReviewStatusRequest,
+  isReviewSubmitRequest,
+  offerReviewStatus,
+  offerReviewSubmit,
+  runReviewCancel,
+  runReviewRelease,
+  runReviewSubmit,
+  startReviewPoller,
+} from "../flows/storereview.js";
 import type { Deps, Notifier } from "../flows/context.js";
 import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
@@ -27,6 +37,9 @@ import {
   ACTION_STORE_DRAFT,
   ACTION_STORE_SYNC,
   ACTION_STORE_BUILD,
+  ACTION_REVIEW_SUBMIT,
+  ACTION_REVIEW_CANCEL,
+  ACTION_REVIEW_RELEASE,
   ACTION_APP_SETUP_CANCEL,
   ACTION_APPROVE,
   ACTION_DELETE,
@@ -366,6 +379,17 @@ export function createSlackApp(
         void offerStoreSubmit(full, target, threadTs).catch(fail("store-offer"));
         return;
       }
+      // "심사 제출해줘" / "심사 상태": 제출 전 검사와 [심사 제출], 심사 결과 알림 (docs/plans/0027). 읽기만 해서 누구나
+      if (!images.length && isReviewSubmitRequest(text)) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void offerReviewSubmit(full, target, threadTs).catch(fail("review-offer"));
+        return;
+      }
+      if (!images.length && isReviewStatusRequest(text)) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void offerReviewStatus(full, target, threadTs).catch(fail("review-status"));
+        return;
+      }
       // "iOS 빌드해줘" 는 코드 수정이 아니라 [빌드] 확인 버튼 (docs/plans/0016)
       if (!images.length && isIosBuildRequest(text)) {
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
@@ -663,6 +687,9 @@ export function createSlackApp(
     [ACTION_STORE_DRAFT, startStoreDraft],
     [ACTION_STORE_SYNC, runStoreSync],
     [new RegExp(`^${ACTION_STORE_BUILD}:`), runStoreBuild],
+    [ACTION_REVIEW_SUBMIT, runReviewSubmit],
+    [ACTION_REVIEW_CANCEL, runReviewCancel],
+    [ACTION_REVIEW_RELEASE, runReviewRelease],
   ] as const) {
     app.action(id, async ({ ack, body, action, respond }) => {
       await ack();
@@ -716,6 +743,7 @@ export function createSlackApp(
     designerApp,
     async start() {
       await app.start();
+      startReviewPoller(full);
       if (reviewerApp) await reviewerApp.start();
       if (designerApp) await designerApp.start();
     },
