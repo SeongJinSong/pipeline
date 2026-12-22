@@ -45,6 +45,12 @@ const schema = z.object({
     .default("true")
     .transform((v) => v === "true"),
 
+  /** 새 기능·동작 변경은 현황·추천안을 보여 주고 확인받은 뒤 개발할지 (docs/plans/0029) */
+  CHANGE_CONFIRM: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+
   // GitHub
   GITHUB_TOKEN: z.string().min(1),
   /** 새 앱 레포가 만들어질 owner (개인 계정 또는 org) */

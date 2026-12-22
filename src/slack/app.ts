@@ -1,7 +1,7 @@
 import bolt from "@slack/bolt";
 import { blocksToSlackMrkdwn, toSlackMrkdwn } from "../util/mrkdwn.js";
 import type { WebClient } from "@slack/web-api";
-import { approveChange, isDeployRequest, offerDeploy, rejectChange, requestChange } from "../flows/change.js";
+import { approveChange, isDeployRequest, offerDeploy, rejectChange } from "../flows/change.js";
 import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendDeploy, parseBackendLink, runBackendDeploy } from "../flows/backenddeploy.js";
 import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
 import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
@@ -13,6 +13,7 @@ import { connectRepo } from "../flows/connect.js";
 import { deleteApp, findApp } from "../flows/delete.js";
 import { cancelDraft, launchDraft, reviseDraft, showDraft, startDraft } from "../flows/draft.js";
 import { askBeforeDraft, confirmIdea, declineIdea } from "../flows/intent.js";
+import { approveProposal, declineProposal, handleAppRequest } from "../flows/propose.js";
 import { handleReviewerMention } from "../flows/review.js";
 import { handleDesignMessage } from "../flows/design.js";
 import { githubTools, SlackReader, slackTools } from "../integrations/agenttools.js";
@@ -35,6 +36,8 @@ import {
   ACTION_IDEA_CONFIRM,
   ACTION_IDEA_DECLINE,
   ACTION_FIRST_IOS_DONE,
+  ACTION_PROPOSAL_GO,
+  ACTION_PROPOSAL_STOP,
   ACTION_REJECT,
   ACTION_TOSS_CANCEL,
   ACTION_IOS_BUILD,
@@ -400,7 +403,7 @@ export function createSlackApp(
       }
       const name = deps.queue.pending(target.slug) ? "hourglass_flowing_sand" : "eyes";
       await client.reactions.add({ channel: event.channel, timestamp: event.ts, name }).catch(() => undefined);
-      void requestChange(full, target, {
+      void handleAppRequest(full, target, {
         threadTs,
         userId: user,
         request: text || "첨부한 스크린샷을 보고 문제를 찾아 고쳐줘",
@@ -515,6 +518,21 @@ export function createSlackApp(
       return;
     }
     if (!m.thread_ts) return;
+    // 추천안에 답을 기다리는 스레드도 멘션 없이 받는다. 다른 사람·봇을 부른 글은 아니다 (docs/plans/0029)
+    const target = deps.store.getAppByChannel(m.channel);
+    if (target && deps.store.getOpenProposal(target.id, m.thread_ts)) {
+      const images = imageFiles(m.files);
+      if (!canUse(m.user) || /<@[A-Z0-9]+>/.test(m.text) || parseCallName(m.text, deps.config.DESIGNER_CALL_NAMES ?? []) !== null) return;
+      if (!m.text.trim() && !images.length) return;
+      await app.client.reactions.add({ channel: m.channel, timestamp: m.ts, name: "eyes" }).catch(() => undefined);
+      void handleAppRequest(full, target, {
+        threadTs: m.thread_ts,
+        userId: m.user,
+        request: m.text.trim() || "첨부한 스크린샷을 추천안에 반영해줘",
+        images,
+      }).catch(fail("proposal"));
+      return;
+    }
     const draft = deps.store.getDraftByThread(m.channel, m.thread_ts);
     if (!draft || draft.status !== "drafting" || !canUse(m.user)) return;
     const text = stripMentions(m.text);
@@ -570,6 +588,24 @@ export function createSlackApp(
     const changeId = Number((action as { value?: string }).value);
     void rejectChange(full, changeId, body.user.id).catch(fail("reject"));
   });
+
+  for (const [id, run] of [
+    [ACTION_PROPOSAL_GO, approveProposal],
+    [ACTION_PROPOSAL_STOP, declineProposal],
+  ] as const) {
+    app.action(id, async ({ ack, body, action, respond }) => {
+      await ack();
+      if (!canUse(body.user.id)) {
+        await respond({ response_type: "ephemeral", replace_original: false, text: "개발을 시작할 권한이 없어요." });
+        return;
+      }
+      const msg = (body as { message?: { ts?: string } }).message;
+      void run(full, Number((action as { value?: string }).value), body.user.id, msg?.ts ? { ts: msg.ts } : undefined).catch(async (err: unknown) => {
+        await respond({ response_type: "ephemeral", replace_original: false, text: String((err as Error).message ?? err) }).catch(() => undefined);
+        fail("proposal")(err);
+      });
+    });
+  }
 
   app.action(ACTION_IDEA_CONFIRM, async ({ ack, body, action, respond }) => {
     await ack();

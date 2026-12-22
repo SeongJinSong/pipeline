@@ -18,6 +18,7 @@ Slack (mujuhoney)
 파피 = pipeline 봇 (Node 22, 이 레포)
   ├─ src/slack/app.ts        /newapp, /apps, @멘션, 배포·닫기 버튼, 권한 확인
   ├─ src/flows/launch.ts     아이디어 → 스펙 → 레포 → 채널 → Vercel → AWS 설정 → 첫 MVP
+  ├─ src/flows/propose.ts    앱 채널 요청의 입구: 바로 할지 판단, 읽기 전용 에이전트로 현황·추천안 → [이대로 개발] → change.ts (0029)
   ├─ src/flows/change.ts     요구사항 → 브랜치 → 에이전트 → PR → 프리뷰 → 승인/머지
   ├─ src/integrations/toolserver.ts + agenttools.ts  에이전트용 읽기 전용 도구 서버 (Slack 글·이미지, 이 레포 이슈, 127.0.0.1 MCP, 작업마다 비밀값)
   ├─ src/integrations/browser.ts                     헤드리스 Chromium 스크린샷 도구 (휴대폰 폭, 찍은 화면은 스레드에 올림, 0011)
@@ -37,7 +38,7 @@ Slack (mujuhoney)
   ├─ src/flows/design.ts     (선택) 디피 페르소나: 스토리 → 상세페이지 초안 이미지·문구 (src/design/detailpage.ts, docs/DESIGNER.md)
   ├─ src/flows/review.ts     (선택) 리뷰어 페르소나: push 마다 Codex 리뷰 → 파피 반영 왕복 (docs/REVIEWER.md)
   ├─ src/integrations/codex.ts  `codex exec --sandbox read-only` + JSON 스키마 판정
-  ├─ src/store.ts            SQLite: apps, changes (스레드 ↔ 브랜치 ↔ PR), reviews (라운드별 리뷰·반영)
+  ├─ src/store.ts            SQLite: apps, changes (스레드 ↔ 브랜치 ↔ PR), proposals (개발 전 추천안), reviews (라운드별 리뷰·반영)
   └─ templates/app/          새 앱 템플릿
        web/                  Next.js 15 + Tailwind  → Vercel (rootDirectory=web)
        backend/ infra/       (APPS_BACKEND=lambda) Lambda + API Gateway + DynamoDB (Terraform)
