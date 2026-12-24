@@ -7,6 +7,7 @@ import { describeError } from "../util/errors.js";
 import type { Deps } from "./context.js";
 import { flushPendingUpdate } from "./appupdate.js";
 import { checkStore } from "./store.js";
+import { pollTesterInvites } from "./testers.js";
 import { keysClient, syncBlocker, type Clicked } from "./storesync.js";
 
 /**
@@ -406,16 +407,21 @@ export async function offerReviewStatus(deps: Deps, app: AppRecord, threadTs: st
 
 export type IosReviewState = { state: "clear" } | { state: "busy"; note: string } | { state: "unknown"; why: string };
 
+/** main 의 `mobile/eas.json` 에 적힌 App Store Connect 앱 번호. 없으면 "" */
+export async function ascAppIdOf(deps: Deps, app: AppRecord): Promise<string> {
+  const [owner, repo] = app.repo.split("/");
+  const { data } = await deps.github.octokit.repos.getContent({ owner, repo, path: "mobile/eas.json" });
+  const eas = JSON.parse("content" in data ? Buffer.from(data.content, "base64").toString("utf8") : "{}") as { submit?: { production?: { ios?: { ascAppId?: string } } } };
+  return String(eas.submit?.production?.ios?.ascAppId ?? "");
+}
+
 /**
  * 지금 애플 심사에 걸린 iOS 버전이 있는지 (심사 중인 앱의 내용을 바꾸지 않으려고, docs/plans/0033).
  * 있으면 결과를 지켜보기 시작한다 (threadTs 를 주고, 아직 지켜보는 기록이 없을 때).
  */
 export async function iosReviewState(deps: Deps, app: AppRecord, threadTs?: string): Promise<IosReviewState> {
   try {
-    const [owner, repo] = app.repo.split("/");
-    const { data } = await deps.github.octokit.repos.getContent({ owner, repo, path: "mobile/eas.json" });
-    const eas = JSON.parse("content" in data ? Buffer.from(data.content, "base64").toString("utf8") : "{}") as { submit?: { production?: { ios?: { ascAppId?: string } } } };
-    const ascAppId = String(eas.submit?.production?.ios?.ascAppId ?? "");
+    const ascAppId = await ascAppIdOf(deps, app);
     if (!ascAppId) return { state: "unknown", why: "`mobile/eas.json` 에 App Store Connect 앱 번호가 없음" };
     const c = await keysClient(deps, ascAppId);
     const versions = await listVersions(c, ascAppId);
@@ -493,7 +499,10 @@ export function startReviewPoller(deps: Deps): NodeJS.Timeout | undefined {
   const tick = () => {
     if (running) return;
     running = true;
-    void pollStoreReviews(deps).finally(() => (running = false));
+    void pollStoreReviews(deps)
+      .then(() => pollTesterInvites(deps))
+      .catch((err: unknown) => console.error("[asc-poll]", err))
+      .finally(() => (running = false));
   };
   const t = setInterval(tick, minutes * 60 * 1000);
   t.unref?.();

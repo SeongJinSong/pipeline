@@ -137,6 +137,21 @@ export interface DesignRecord {
 }
 
 /** App Store 심사 제출 추적 (docs/plans/0027). 파피가 제출했거나 `심사 상태` 로 지켜보기 시작한 것 */
+/** 아이폰 테스터 초대 (docs/plans/0034) */
+export interface TesterInviteRecord {
+  id: number;
+  app_id: number;
+  email: string;
+  last_name: string;
+  first_name: string;
+  thread_ts: string;
+  /** 1: 팀 초대는 사람이 직접 보내야 한다 (키 권한 부족) */
+  manual: number;
+  /** waiting | done | closed */
+  status: string;
+  created_at: string;
+}
+
 export interface StoreReviewRecord {
   id: number;
   app_id: number;
@@ -255,6 +270,17 @@ export class Store {
         thread_ts TEXT NOT NULL,
         last_state TEXT NOT NULL DEFAULT '',
         status TEXT NOT NULL DEFAULT 'watching',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS tester_invites (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        app_id INTEGER NOT NULL,
+        email TEXT NOT NULL,
+        last_name TEXT NOT NULL,
+        first_name TEXT NOT NULL,
+        thread_ts TEXT NOT NULL,
+        manual INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'waiting',
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
     `);
@@ -510,6 +536,21 @@ export class Store {
 
   listWatchedStoreReviews(): StoreReviewRecord[] {
     return this.db.prepare(`SELECT * FROM store_reviews WHERE status = 'watching' ORDER BY id`).all() as StoreReviewRecord[];
+  }
+
+  /** 같은 앱에 같은 사람을 기다리고 있으면 새 기록으로 바꾼다 */
+  addTesterInvite(r: Pick<TesterInviteRecord, "app_id" | "email" | "last_name" | "first_name" | "thread_ts" | "manual">): void {
+    this.db.prepare(`DELETE FROM tester_invites WHERE app_id = ? AND email = ? AND status = 'waiting'`).run(r.app_id, r.email);
+    this.db.prepare(`INSERT INTO tester_invites (app_id, email, last_name, first_name, thread_ts, manual) VALUES (@app_id, @email, @last_name, @first_name, @thread_ts, @manual)`).run(r);
+  }
+
+  /** 끝난 초대는 이메일·이름을 지운다 (더 쓸 일이 없다) */
+  finishTesterInvite(id: number, status: "done" | "closed"): void {
+    this.db.prepare(`UPDATE tester_invites SET status = ?, email = '', last_name = '', first_name = '' WHERE id = ?`).run(status, id);
+  }
+
+  listWaitingTesterInvites(): TesterInviteRecord[] {
+    return this.db.prepare(`SELECT * FROM tester_invites WHERE status = 'waiting' ORDER BY id`).all() as TesterInviteRecord[];
   }
 
   close(): void {
