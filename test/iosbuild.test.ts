@@ -57,7 +57,7 @@ function fakeDeps(opts: { ota?: boolean; otaAlt?: boolean; android?: boolean; fi
       async downloadJobLogsForWorkflowRun() { return { data: opts.log ?? "" }; },
     },
   };
-  const deps = { notifier, github: { octokit } } as unknown as Deps;
+  const deps = { notifier, github: { octokit }, store: { getApp: () => undefined } } as unknown as Deps;
   return { deps, posts, calls, inputs, workflows };
 }
 
@@ -137,7 +137,8 @@ describe("빌드 대상 고르기", () => {
   });
 
   it("짧은 Android·앱 빌드 요청도 받는다", () => {
-    for (const t of ["안드로이드 빌드해줘", "aos 빌드", "앱 배포해줘", "앱 빌드 해줘"]) expect(isIosBuildRequest(t)).toBe(true);
+    for (const t of ["안드로이드 빌드해줘", "aos 빌드", "앱 배포해줘", "앱 빌드 해줘", "앱 업데이트해줘", "앱 업데이트 보내줘"]) expect(isIosBuildRequest(t)).toBe(true);
+    for (const t of ["앱 업데이트 알림 화면 고쳐줘", "앱 업데이트 안내 문구 바꿔줘"]) expect(isIosBuildRequest(t)).toBe(false);
   });
 });
 

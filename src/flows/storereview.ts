@@ -5,6 +5,7 @@ import { reviewStatusBlocks, reviewSubmitBlocks, settledNote } from "../slack/bl
 import type { AppRecord, StoreReviewRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import type { Deps } from "./context.js";
+import { flushPendingUpdate } from "./appupdate.js";
 import { checkStore } from "./store.js";
 import { keysClient, syncBlocker, type Clicked } from "./storesync.js";
 
@@ -403,6 +404,43 @@ export async function offerReviewStatus(deps: Deps, app: AppRecord, threadTs: st
   await post(text, reviewStatusBlocks(text, { cancel: news.cancel && rec.submission_id ? String(rec.id) : undefined, release: news.release ? String(rec.id) : undefined }));
 }
 
+export type IosReviewState = { state: "clear" } | { state: "busy"; note: string } | { state: "unknown"; why: string };
+
+/**
+ * 지금 애플 심사에 걸린 iOS 버전이 있는지 (심사 중인 앱의 내용을 바꾸지 않으려고, docs/plans/0033).
+ * 있으면 결과를 지켜보기 시작한다 (threadTs 를 주고, 아직 지켜보는 기록이 없을 때).
+ */
+export async function iosReviewState(deps: Deps, app: AppRecord, threadTs?: string): Promise<IosReviewState> {
+  try {
+    const [owner, repo] = app.repo.split("/");
+    const { data } = await deps.github.octokit.repos.getContent({ owner, repo, path: "mobile/eas.json" });
+    const eas = JSON.parse("content" in data ? Buffer.from(data.content, "base64").toString("utf8") : "{}") as { submit?: { production?: { ios?: { ascAppId?: string } } } };
+    const ascAppId = String(eas.submit?.production?.ios?.ascAppId ?? "");
+    if (!ascAppId) return { state: "unknown", why: "`mobile/eas.json` 에 App Store Connect 앱 번호가 없음" };
+    const c = await keysClient(deps, ascAppId);
+    const versions = await listVersions(c, ascAppId);
+    const busy = versions.find((v) => IN_REVIEW.has(versionState(v)));
+    const sub = (await listSubmissions(c, ascAppId)).find((s) => SUBMISSION_BUSY.has(String(attr(s, "state"))));
+    if (!busy && !sub) return { state: "clear" };
+    const string = String(attr(busy, "versionString") ?? "");
+    if (busy && threadTs && !deps.store.listWatchedStoreReviews().some((r) => r.app_id === app.id && r.version_id === busy.id)) {
+      deps.store.watchStoreReview({
+        app_id: app.id,
+        asc_app_id: ascAppId,
+        submission_id: sub?.id ?? null,
+        version_id: busy.id,
+        version_string: string,
+        channel_id: app.slack_channel_id,
+        thread_ts: threadTs,
+        last_state: `${String(attr(sub, "state") ?? "")}/${versionState(busy)}`,
+      });
+    }
+    return { state: "busy", note: `${string ? `버전 ${string} ` : ""}${stateKo(busy ? versionState(busy) : String(attr(sub, "state")))}` };
+  } catch (err) {
+    return { state: "unknown", why: ascError(err).split("\n")[0].slice(0, 200) };
+  }
+}
+
 async function checkStoreAsc(deps: Deps, app: AppRecord): Promise<{ c: AscClient; ascAppId: string } | string> {
   const dir = join(deps.config.WORKSPACE_DIR, app.slug, `review-status-${Date.now()}`);
   try {
@@ -439,6 +477,8 @@ export async function pollStoreReviews(deps: Deps): Promise<void> {
         threadTs: rec.thread_ts,
         blocks: reviewStatusBlocks(news.text, { cancel: news.cancel && rec.submission_id ? String(rec.id) : undefined, release: news.release ? String(rec.id) : undefined }),
       });
+      // 심사가 끝났으면 미뤄 둔 앱 업데이트를 이어서 (docs/plans/0033)
+      if (news.done || news.release) void flushPendingUpdate(deps, rec.app_id).catch((err: unknown) => console.error("[app-update]", err));
     } catch (err) {
       console.error(`[store-review] ${rec.id}: ${describeError(err).split("\n")[0]}`);
     }

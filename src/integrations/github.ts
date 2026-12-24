@@ -1,5 +1,6 @@
 import { Octokit } from "@octokit/rest";
 import sodium from "libsodium-wrappers";
+import type { PrFile } from "../flows/changerisk.js";
 import { exec } from "../util/exec.js";
 
 export interface ProjectRef {
@@ -165,15 +166,24 @@ export class GitHub {
     return data.number;
   }
 
-  async mergePr(fullName: string, prNumber: number): Promise<string> {
+  /** sha 를 주면 PR 의 끝이 그 커밋일 때만 머지한다 (GitHub 가 아니면 거절) */
+  async mergePr(fullName: string, prNumber: number, sha?: string): Promise<string> {
     const [owner, repo] = fullName.split("/");
     const { data } = await this.octokit.pulls.merge({
       owner,
       repo,
       pull_number: prNumber,
       merge_method: "squash",
+      ...(sha ? { sha } : {}),
     });
     return data.sha;
+  }
+
+  /** PR 이 바꾼 파일과 줄 */
+  async prFiles(fullName: string, prNumber: number): Promise<PrFile[]> {
+    const [owner, repo] = fullName.split("/");
+    const files = await this.octokit.paginate(this.octokit.pulls.listFiles, { owner, repo, pull_number: prNumber, per_page: 100 });
+    return files.map((f) => ({ filename: f.filename, previous: f.previous_filename, changes: f.changes, patch: f.patch }));
   }
 
   /** PR 상태. 봇 밖(GitHub 화면)에서 머지·닫힌 것을 알아채는 데 쓴다 */

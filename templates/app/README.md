@@ -13,7 +13,7 @@ __APP_ONE_LINER__
 ## 배포 구조
 - 웹: Vercel 프로젝트 `__APP_SLUG__` (루트 `web/`). PR마다 프리뷰, `main` 머지 시 프로덕션.
 - 백엔드(있으면): `infra/` Terraform → AWS __AWS_REGION__ (Lambda + API Gateway + DynamoDB). `main` 머지 시 `.github/workflows/backend.yml` 이 GitHub OIDC로 apply.
-- 머지(=배포)는 Slack [배포] 버튼 또는 사람이 직접 한다.
+- 머지(=배포)는 파이프라인이 한다 (관리자 요청은 검사·리뷰 통과 뒤 자동, 나머지는 Slack [배포] 버튼).
 
 ## 로컬 실행
 ```bash
