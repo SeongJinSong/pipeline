@@ -195,13 +195,12 @@ export async function launchApp(
   return appId;
 }
 
-/** 약관에 들어가는 사업자 정보 (docs/plans/0023). 비어 있으면 사람이 채울 자리표시자 */
+/** 약관에 들어가는 사업자 정보 (docs/plans/0023). 비어 있으면 사람이 채울 자리표시자. JSON 이스케이프는 renderTemplate 이 한다 */
 export function legalVars(config: Pick<Config, "LEGAL_COMPANY" | "LEGAL_OWNER" | "LEGAL_EMAIL">, today = new Date()) {
-  const json = (v: string) => JSON.stringify(v).slice(1, -1);
   return {
-    LEGAL_COMPANY: json(config.LEGAL_COMPANY ?? "[상호]"),
-    LEGAL_OWNER: json(config.LEGAL_OWNER ?? "[대표자]"),
-    LEGAL_EMAIL: json(config.LEGAL_EMAIL ?? "[문의 이메일]"),
+    LEGAL_COMPANY: config.LEGAL_COMPANY ?? "[상호]",
+    LEGAL_OWNER: config.LEGAL_OWNER ?? "[대표자]",
+    LEGAL_EMAIL: config.LEGAL_EMAIL ?? "[문의 이메일]",
     LEGAL_DATE: today.toISOString().slice(0, 10),
   };
 }

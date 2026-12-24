@@ -27,7 +27,7 @@
 1. **DB**: 사용자 표에 제공자별 id 를 따로 둔다 (`kakao_id`, `apple_id`, `google_id` 중 쓰는 것, 각각 UNIQUE, NULL 허용). 애플 로그인을 지원하면 `apple_refresh_token` 도. 새 마이그레이션 파일로.
 2. **로그인 API**: `POST /auth/kakao`, `POST /auth/apple` 등. 애플은 `verifyAppleIdentityToken(identityToken)` 로 검증하고 `sub` 를 `apple_id` 로, `exchangeAppleCode(authorizationCode)` 의 refresh token 을 저장한다. 애플은 이름·이메일을 첫 로그인 때만 주니 그때 저장한다.
 3. **탈퇴 API** `DELETE /me` (인증 필요): 같은 트랜잭션에서 사용자와 그 사람만의 데이터를 지운다. 다른 사람과 함께 쓰는 데이터는 상대에게 남기고 작성자를 '떠난 사람'으로 보인다. 커밋 뒤 외부 연결을 끊는다: `kakaoUnlink(kakao_id)`, `revokeAppleToken(apple_refresh_token)`, `revokeGoogleToken(token)`. 외부 호출이 실패해도 탈퇴는 성공으로 답하고 로그만 남긴다. 업로드 파일(S3 등)도 지운다.
-4. **앱 화면**: 가입(약관 동의) 화면에 [이용약관]·[개인정보처리방침] 링크, 더보기에 같은 링크와 [회원 탈퇴]. 탈퇴는 무엇이 지워지는지 보여 주고 한 번 더 확인한 뒤 `DELETE /me`, 로컬 토큰·저장값을 지우고 첫 화면으로. 약관은 `expo-web-browser` 의 `openBrowserAsync(API_URL + "/terms")`.
+4. **앱 화면**: 아래 화면은 `mobile-kit/`(휴대폰 앱 시작 코드)에 이미 있다. 가입(약관 동의) 화면에 [이용약관]·[개인정보처리방침] 링크, 더보기에 같은 링크와 [회원 탈퇴]. 탈퇴는 무엇이 지워지는지 보여 주고 한 번 더 확인한 뒤 `DELETE /me`, 로컬 토큰·저장값을 지우고 첫 화면으로. 약관은 `expo-web-browser` 의 `openBrowserAsync(API_URL + "/terms")`.
 5. **iOS 애플 로그인**: `expo-apple-authentication`, `app.json` 의 `ios.usesAppleSignIn: true`. 로그인 화면에서 애플 버튼을 다른 로그인과 같은 크기로. 안드로이드에는 보이지 않게.
 6. **시험**: 가입 → 약관 열림 → 탈퇴 → 같은 계정으로 다시 로그인하면 새 가입 화면. 계획 문서에 입력 → 기대 결과 표 (위험도 🔴).
 
