@@ -129,6 +129,32 @@ describe("개발 전 추천안 확인", () => {
     expect(builds[0].prompt).toContain("- 여러 장도 되게 해줘");
   });
 
+  it("질문이면 이슈·개발 없이 답만 한다", async () => {
+    plans = [plan({ kind: "answer", reply: "안드로이드는 테스터 12명이 필요해요.", current: "", recommendation: "" })];
+    await ask("안드로이드 출시하려면 뭐가 남았어?");
+    expect(posts.at(-1)!.text).toBe("<@U1> 안드로이드는 테스터 12명이 필요해요.");
+    expect(builds).toHaveLength(0);
+    expect(issues).toHaveLength(0);
+    expect(deps.store.getOpenProposal(app.id, "T1")).toBeUndefined();
+  });
+
+  it("추천안을 두고 질문하면 답하고 추천안은 버튼과 함께 그대로 둔다", async () => {
+    plans = [plan(), plan({ kind: "answer", reply: "한 장씩만 돼요.", current: "", recommendation: "" })];
+    await ask("사진 다운로드가 없어");
+    await ask("여러 장도 돼?");
+    expect(posts.some((p) => p.text.includes("한 장씩만 돼요."))).toBe(true);
+    expect(JSON.stringify(card()!.blocks)).toContain("[저장] 버튼을 넣을게요");
+    await approveProposal(deps, deps.store.getOpenProposal(app.id, "T1")!.id, "U1");
+    expect(builds).toHaveLength(1);
+  });
+
+  it("답이 비어 있으면 개발로 넘어가지 않고 알린다", async () => {
+    plans = [plan({ kind: "answer", reply: " " })];
+    await ask("이거 돼?");
+    expect(posts.at(-1)!.text).toContain("확인하지 못했어요");
+    expect(builds).toHaveLength(0);
+  });
+
   it("말로 확정하며 조건을 덧붙이면 그 말도 개발에 넘긴다", async () => {
     plans = [plan(), plan({ kind: "go" })];
     await ask("사진 다운로드가 없어");

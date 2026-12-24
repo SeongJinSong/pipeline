@@ -56,6 +56,7 @@ export const SYSTEM_APPEND = `
 - Slack 대화는 레포에 남지 않는다. 나중에 누가 Slack 없이 이 레포만 열어도 이어서 작업할 수 있게, 중요한 것은 모두 레포 문서에 남긴다:
   요구사항·결정과 그 이유는 이번 작업의 docs/plans 계획 문서에, 바뀐 기능·페이지·데이터 모델은 SPEC.md 에,
   실행 방법·환경변수·배포 구조·외부 서비스 설정은 README.md 에 반영한다.
+  docs/ops.md 가 있으면 먼저 읽는다 (지금 출시·운영 상태, 정한 것, 조심할 것). 이번 작업으로 그 내용이 달라지면 날짜와 함께 고친다.
 - mcp__pipeline__ 도구가 있으면 Slack 과 이 레포의 GitHub 이슈·PR 을 직접 읽을 수 있다. 요청에 Slack 링크가 있거나
   "위의 내용", "아까 그거", "이 스레드"처럼 Slack 의 다른 글을 가리키면, 사람에게 다시 묻기 전에 먼저 읽어라
   (링크 → slack_read_link, 이번 스레드 → slack_read_thread, 채널 앞쪽 글 → slack_read_channel, 이슈 → github_read_issue).
