@@ -11,14 +11,15 @@ import type { Deps } from "./context.js";
 /**
  * 새 기능·동작 변경은 바로 만들지 않는다: 코드를 읽기만 해서 현재 상황 → 추천안을 보여 주고,
  * 사람이 [이대로 개발]을 누르거나 "진행해"라고 하면 requestChange 로 넘긴다 (Evan, 2026-12-22, docs/plans/0029).
+ * 고칠 일이 아닌 질문은 이슈 없이 답만 한다 (docs/plans/0031).
  * 명확한 버그·문구 수정, "바로 해줘", 열린 PR 에 이어서 하는 요청은 지금처럼 바로 한다.
  */
 
 export const ChangePlanSchema = z.object({
-  kind: z.enum(["go", "propose"]).describe("go=확인 없이 바로 개발, propose=추천안을 보여 주고 확인받기"),
-  reply: z.string().describe("사람의 추가 메시지에 대한 대화체 답 1~2줄 (질문이면 답, 고쳤으면 무엇을 바꿨는지). 첫 요청이거나 할 말이 없으면 빈 문자열"),
-  current: z.string().describe("지금 앱이 어떻게 되어 있는지. 코드에서 확인한 사실만, 비개발자가 읽는 말로 1~3줄. kind=go 면 빈 문자열 가능"),
-  recommendation: z.string().describe("추천하는 개선: 어느 화면에서 무엇이 어떻게 달라지는지 1~4줄. kind=go 면 빈 문자열 가능"),
+  kind: z.enum(["go", "propose", "answer"]).describe("go=확인 없이 바로 개발, propose=추천안을 보여 주고 확인받기, answer=고칠 일이 아닌 질문이라 답만 하기"),
+  reply: z.string().describe("kind=answer 면 질문에 대한 답 전체(필수). 아니면 사람의 추가 메시지에 대한 대화체 답 1~2줄 (질문이면 답, 고쳤으면 무엇을 바꿨는지). 첫 요청이거나 할 말이 없으면 빈 문자열"),
+  current: z.string().describe("지금 앱이 어떻게 되어 있는지. 코드에서 확인한 사실만, 비개발자가 읽는 말로 1~3줄. kind=go·answer 면 빈 문자열 가능"),
+  recommendation: z.string().describe("추천하는 개선: 어느 화면에서 무엇이 어떻게 달라지는지 1~4줄. kind=go·answer 면 빈 문자열 가능"),
   notes: z.array(z.string()).describe("결정에 영향을 주는 점만 최대 3개 (새 앱 빌드 필요, DB 변경, 한계 등). 없으면 빈 배열"),
   alternatives: z.array(z.string()).describe("고를 만한 다른 방법과 차이, 각각 한 줄, 최대 2개. 없으면 빈 배열"),
 });
@@ -33,10 +34,17 @@ const PLAN_SYSTEM = `
 너는 Slack 채널에서 요청을 받아 이 앱을 고치는 엔지니어다. 지금은 코드를 고치지 않고, 개발 전에 방향을 맞추는 단계다. 파일은 읽기만 한다.
 
 먼저 kind 를 정한다. 답이 분명하면 코드를 오래 읽지 말고 바로 끝낸다.
+- answer: 고쳐 달라는 말 없이 묻기만 하는 요청. "뭐가 남았어?", "왜 이렇게 돼 있어?", "이 기능 있어?", "어떻게 써?". 코드를 고치거나 이슈를 만들지 않고 답만 한다.
+  "~ 안 돼", "~ 기능이 없어", "~ 왜 안 돼? 고쳐줘"처럼 문제를 알리거나 바꿔 달라는 말이면 answer 가 아니다.
 - go: 원래 되어야 하는 것이 안 되는 명확한 버그, 오타·문구·색·간격처럼 결과가 하나로 정해지는 작은 수정, 어떻게 만들지까지 사람이 구체적으로 정한 요청,
-  코드를 고칠 일이 아닌 단순 질문, 이 스레드에서 이미 확정한 작업을 다시 하라는 말, 사람이 "바로 해", "진행해"라고 한 경우.
+  이 스레드에서 이미 확정한 작업을 다시 하라는 말, 사람이 "바로 해", "진행해"라고 한 경우.
 - propose: 새 기능, 화면·동작·데이터가 달라지는 변경. "~ 기능이 없어", "~ 하면 좋겠어", "~ 불편해"처럼 문제만 말하고 방법은 정하지 않은 요청도 여기다.
-- 애매하면 propose.
+- 고칠 일인지 애매하면 propose.
+
+answer 면 docs/ops.md(운영 상태·결정), SPEC.md, README.md, docs/plans, 관련 코드를 읽고 reply 에 답한다.
+- 답을 첫 문장에 쓴다. 짧은 한국어 존댓말(~해요)로, 보통 8줄 안에.
+- 확인한 사실만 쓰고, 문서에 적힌 상태는 적힌 날짜를 함께 말한다. 레포에서 알 수 없는 것(지금 서버 상태, 가입자 수, 스토어 심사 결과 등)은 모른다고 하고 어디서 볼 수 있는지 알려 준다.
+- 비밀값이 보여도 답에 옮기지 않는다.
 
 propose 면 레포의 CLAUDE.md·SPEC.md·docs/plans 와 관련 코드를 읽고 쓴다.
 - current 는 코드로 확인한 사실만 쓴다. 확인하지 못한 것은 확인하지 못했다고 쓴다.
@@ -147,6 +155,7 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
     const parsed = ChangePlanSchema.safeParse(run.structured);
     if (!parsed.success) throw new Error("추천안 형식이 맞지 않아요.");
     result = parsed.data;
+    if (result.kind === "answer" && !result.reply.trim()) throw new Error("답이 비어 있어요.");
     if (result.kind === "propose" && !(result.current.trim() && result.recommendation.trim())) throw new Error("추천안 내용이 비어 있어요.");
   } catch (err) {
     // 확인 없이 개발로 넘어가지 않는다. 고치던 중이면 앞의 추천안을 되살린다
@@ -162,6 +171,17 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
     return undefined;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  if (result.kind === "answer") {
+    // 질문: 이슈·브랜치 없이 답만 한다 (docs/plans/0031). 추천안을 두고 물은 것이면 추천안은 그대로 다시 올린다
+    await notifier.update(channel, statusTs, "🔎 확인했어요.");
+    await notifier.post(channel, `<@${userId}> ${result.reply}`, { threadTs });
+    if (prev) {
+      store.moveProposal(prev.id, "revising", "open");
+      await postCard(deps, app, store.getProposal(prev.id)!);
+    }
+    return undefined;
   }
 
   if (result.kind === "go") {
