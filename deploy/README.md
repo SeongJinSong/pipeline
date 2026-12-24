@@ -137,7 +137,18 @@ aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시�
 
 - 앱마다 `app_<slug>_ro` 계정을 만들고 `ops-setup.sh` 의 `COLUMNS` 에 적힌 날짜·번호 열만 열어요. 새 표를 세려면 거기에 더하고 다시 실행해요.
 - 접속 정보는 `/etc/pipeline-apps-ro/<slug>` (root 만 읽음). 봇은 `/usr/local/sbin/pipeline-app-ops` 를 부를 뿐 접속 정보를 볼 수 없어요.
-- 끄기: `sudo rm /etc/sudoers.d/pipeline-app-ops`
+- 끄기: `sudo rm /etc/sudoers.d/pipeline-app-ops` (아래 '앱 설정 바꾸기'도 같이 꺼져요)
+
+## 앱 설정 바꾸기 (docs/plans/0034)
+
+앱 채널의 `서버 설정 이름=값` 은 같은 `pipeline-app-ops` 를 써요. 위 준비를 했으면 따로 할 일은 없어요.
+
+- 바꿀 수 있는 설정과 값 모양은 `app-ops.sh` 의 `SETTINGS` 에 있어요. 비밀값·로그인·접속 주소·개인정보 수집 시작일·자동 삭제는 넣지 않아요. 더하려면 PR 로 고치고 `update.sh` 를 실행해요.
+- 설정을 바꾸면 앱이 재시작돼요. `/health` 가 답하지 않으면 원래 `.env` 로 되돌려요.
+
+## Play 비공개 테스트 업로드 (docs/plans/0034)
+
+`GOOGLE_PLAY_KEY_FILE` 의 서비스 계정을 Play Console → 사용자 및 권한에 초대하고, 앱마다 '테스트 트랙으로 앱 출시' 권한을 줘요. 구글 클라우드 프로젝트에서 Google Play Android Developer API 도 켜져 있어야 해요. 프로덕션 출시 권한은 주지 않아요.
 
 ## 접속 로그 보안 알림 (log-watch)
 

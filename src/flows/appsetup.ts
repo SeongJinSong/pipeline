@@ -269,7 +269,7 @@ export function hide(text: string, secrets: Array<string | undefined>): string {
   return out;
 }
 
-async function readPlayKey(file: string): Promise<string> {
+export async function readPlayKey(file: string): Promise<string> {
   let key: { type?: string; client_email?: string; private_key?: string };
   let raw: string;
   try {

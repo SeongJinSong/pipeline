@@ -124,12 +124,12 @@ export function formatLogs(stdout: string, minutes: number, slug: string): strin
   ].join("\n");
 }
 
-async function ops(deps: Deps, args: string[], exec: Exec): Promise<string> {
+export async function callOps(deps: Deps, args: string[], exec: Exec): Promise<string> {
   const [cmd, ...pre] = deps.config.APPS_OPS_COMMAND.split(/\s+/).filter(Boolean);
   return (await exec(cmd, [...pre, ...args])).stdout;
 }
 
-function why(err: unknown): string {
+export function opsError(err: unknown): string {
   const msg = describeError(err);
   // 스크립트가 없거나 sudo 가 아직 허용되지 않았다
   if (/password is required|command not found|not allowed|ENOENT/i.test(msg)) {
@@ -142,20 +142,20 @@ function why(err: unknown): string {
 export async function showStats(deps: Deps, app: AppRecord, threadTs: string, exec: Exec = realExec): Promise<void> {
   const say = (t: string) => deps.notifier.post(app.slack_channel_id, t, { threadTs });
   try {
-    const text = formatStats(await ops(deps, ["stats", app.slug], exec));
+    const text = formatStats(await callOps(deps, ["stats", app.slug], exec));
     await say(text ? `📊 *${app.name}* 지금 숫자예요 (한국 시간 기준, 심사·테스트 계정 포함).\n${text}` : "셀 수 있는 표가 아직 없어요. 새 표를 세려면 `deploy/ops-setup.sh` 의 COLUMNS 에 더하고 다시 실행해 주세요.");
   } catch (err) {
     console.error("[appstatus]", err);
-    await say(`⚠️ ${why(err)}`);
+    await say(`⚠️ ${opsError(err)}`);
   }
 }
 
 export async function showLogs(deps: Deps, app: AppRecord, threadTs: string, minutes: number, exec: Exec = realExec): Promise<void> {
   const say = (t: string) => deps.notifier.post(app.slack_channel_id, t, { threadTs });
   try {
-    await say(formatLogs(await ops(deps, ["logs", app.slug, String(minutes), "1500"], exec), minutes, app.slug));
+    await say(formatLogs(await callOps(deps, ["logs", app.slug, String(minutes), "1500"], exec), minutes, app.slug));
   } catch (err) {
     console.error("[appstatus]", err);
-    await say(`⚠️ ${why(err)}`);
+    await say(`⚠️ ${opsError(err)}`);
   }
 }

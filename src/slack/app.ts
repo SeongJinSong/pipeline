@@ -5,8 +5,12 @@ import { approveChange, isDeployRequest, offerDeploy, rejectChange } from "../fl
 import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendDeploy, parseBackendLink, runBackendDeploy } from "../flows/backenddeploy.js";
 import { isAdmin } from "../flows/automerge.js";
 import { isRevertRequest, revertLast } from "../flows/revert.js";
+import { isPlayUploadRequest, uploadToClosedTest } from "../flows/playtest.js";
+import { parseSettingRequest, runSetting } from "../flows/appsettings.js";
+import { inviteTester, isTesterRequest } from "../flows/testers.js";
+import { describeError } from "../util/errors.js";
 import { isStatsRequest, parseLogRequest, showLogs, showStats } from "../flows/appstatus.js";
-import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
+import { cancelIosBuild, isIosBuildRequest, namedTarget, offerIosBuild, runIosBuild, startNamedBuild } from "../flows/iosbuild.js";
 import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
 import { startReleaseFix } from "../flows/release.js";
 import { isStoreSubmitRequest, offerStoreSubmit, startStoreDraft } from "../flows/store.js";
@@ -414,9 +418,31 @@ export function createSlackApp(
         void (logMinutes !== null ? showLogs(full, target, threadTs, logMinutes) : showStats(full, target, threadTs)).catch(fail("app-status"));
         return;
       }
-      // "iOS 빌드해줘" 는 코드 수정이 아니라 [빌드] 확인 버튼 (docs/plans/0016)
+      // 관리자가 말하면 버튼 없이 바로: 테스터 초대, 서버 설정, Play 비공개 테스트 (docs/plans/0034)
+      const setting = images.length ? null : parseSettingRequest(text);
+      const tester = !images.length && isTesterRequest(text);
+      const play = !images.length && isPlayUploadRequest(text);
+      if (setting || tester || play) {
+        if (!isAdmin(deps, user)) {
+          await reply("테스터 초대, 서버 설정, Play 업로드는 관리자(SLACK_ALLOWED_USERS)만 할 수 있어요.");
+          return;
+        }
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        const work = setting ? runSetting(full, target, threadTs, setting) : tester ? inviteTester(full, target, threadTs, text) : uploadToClosedTest(full, target, threadTs, text, user);
+        void work.catch(fail("app-ops"));
+        return;
+      }
+      // "iOS 빌드해줘" 는 코드 수정이 아니라 앱 빌드 (docs/plans/0016). 관리자가 대상을 정해 말하면 바로, 아니면 고르는 버튼
       if (!images.length && isIosBuildRequest(text)) {
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        const named = isAdmin(deps, user) ? namedTarget(text) : null;
+        if (named) {
+          void startNamedBuild(full, target, threadTs, named, user).catch(async (err: unknown) => {
+            fail("ios-build")(err);
+            await reply(`❌ 빌드를 시작하거나 지켜보다 오류가 났어요: ${describeError(err).split("\n")[0].slice(0, 300)}`);
+          });
+          return;
+        }
         void offerIosBuild(full, target, threadTs).catch(fail("ios-build-offer"));
         return;
       }

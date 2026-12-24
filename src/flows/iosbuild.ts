@@ -349,7 +349,53 @@ export async function runUpdateNow(deps: Deps, place: BuildPlace, userId: string
   return true;
 }
 
-export async function runTarget(deps: Deps, p: BuildPlace, target: BuildTarget, userId: string, poll: Poll): Promise<void> {
+export interface BuildResult {
+  ok: boolean;
+  /** 안드로이드 빌드 파일 링크 */
+  file?: string;
+  /** 워크플로가 Play 내부 테스트에 이미 올렸다 */
+  played?: boolean;
+}
+
+/** "iOS 빌드해줘", "apk 뽑아줘", "앱 업데이트해줘" 처럼 대상이 하나로 정해진 말. 아니면 null (고르는 버튼) */
+export function namedTarget(text: string): string | null {
+  const hits = [
+    /(ios|아이폰|iphone|testflight|테스트\s*플라이트)/i.test(text) ? "ios" : "",
+    /apk/i.test(text) ? "apk" : /(android|aos|안드로이드|플레이\s*스토어)/i.test(text) ? "android" : "",
+    /(업데이트|update|eas|ota)/i.test(text) ? "ota" : "",
+  ].filter(Boolean);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** 관리자가 대상을 정해 말하면 버튼 없이 바로 돌린다 (docs/plans/0034). 지금 못 돌리면 고르는 버튼이 이유를 보여 준다 */
+export async function startNamedBuild(deps: Deps, app: AppRecord, threadTs: string, key: string, userId: string, poll: Poll = {}): Promise<BuildResult> {
+  const say = (t: string) => deps.notifier.post(app.slack_channel_id, t, { threadTs });
+  const target = BUILD_TARGETS.find((t) => t.key === key)!;
+  const choice = (await choicesFor(deps, app.repo)).find((c) => c.key === key);
+  if (!choice?.available) {
+    if (choice?.note) await say(`${target.label} · ${choice.note}`);
+    await offerIosBuild(deps, app, threadTs);
+    return { ok: false };
+  }
+  if (key === "ota") {
+    const review = await iosReviewState(deps, app, threadTs);
+    if (review.state === "busy") {
+      deps.store.updateApp(app.id, { update_pending: threadTs });
+      await say(`📱 App Store ${review.note}이라 앱 업데이트는 미뤘어요. 심사가 끝나면 이어서 보낼게요.`);
+      return { ok: false };
+    }
+    if (review.state === "unknown") {
+      await say(`📱 App Store 심사 중인지 확인하지 못했어요 (${review.why}). 심사 중이 아니면 아래 버튼으로 보내 주세요.`);
+      await offerIosBuild(deps, app, threadTs);
+      return { ok: false };
+    }
+  }
+  const { version, commits } = await mainInfo(deps, app.repo);
+  await say(`🏗️ ${target.label} 시작할게요 (main${version ? `, 버전 ${version}` : ""}${commits[0] ? `, \`${commits[0].replace(/`/g, "'")}\`` : ""}). 보통 ${target.takes ?? "20~30분"} 걸려요.`);
+  return runTarget(deps, { repo: app.repo, channel: app.slack_channel_id, threadTs }, target, userId, poll);
+}
+
+export async function runTarget(deps: Deps, p: BuildPlace, target: BuildTarget, userId: string, poll: Poll): Promise<BuildResult> {
   const gh = deps.github.octokit;
   const found = await findWorkflow(deps, p.repo, target);
   const t = { ...target, workflow: found?.file ?? target.workflow };
@@ -360,7 +406,7 @@ export async function runTarget(deps: Deps, p: BuildPlace, target: BuildTarget, 
 
   if (await activeRun(deps, p.repo, t.workflow)) {
     await say("⏳ 그 사이에 다른 빌드가 시작됐어요. 끝나면 다시 요청해 주세요.");
-    return;
+    return { ok: false };
   }
   const since = Date.now() - 5_000;
   const declared = declaredInputs(found?.yaml ?? "");
@@ -375,7 +421,7 @@ export async function runTarget(deps: Deps, p: BuildPlace, target: BuildTarget, 
   }
   if (!run) {
     await say(`실행은 요청했는데 Actions 에서 찾지 못했어요. https://github.com/${p.repo}/actions/workflows/${t.workflow} 에서 확인해 주세요.`);
-    return;
+    return { ok: false };
   }
   await say(`진행 상황: ${run.html_url}`);
 
@@ -388,21 +434,21 @@ export async function runTarget(deps: Deps, p: BuildPlace, target: BuildTarget, 
     if (r.conclusion === "success") {
       if (t.solo) {
         await say(`✅ 업데이트를 올렸어요. ${t.done} ${r.html_url}`);
-        return;
+        return { ok: true };
       }
       if (t.group !== "android") {
         await say(`✅ 빌드가 끝났어요. ${t.done} ${r.html_url}`);
-        return;
+        return { ok: true };
       }
       const links = await buildLinks(deps, p.repo, jobs.jobs.map((j) => j.id));
       const played = jobs.jobs.flatMap((j) => j.steps ?? []).some((s) => s.name === PLAY_SUBMIT_STEP && s.conclusion === "success");
       const done =
         t.key === "android" && !played
-          ? "AAB 를 만들었어요. 이 레포는 Play 업로드를 아직 하지 않아요: Play Console → 테스트 트랙 → 새 버전 만들기에서 아래 AAB 를 올려 주세요."
+          ? "AAB 를 만들었어요. 이 레포는 Play 업로드를 아직 하지 않아요: Play Console → 테스트 트랙 → 새 버전 만들기에서 아래 AAB 를 올려 주세요. (`@파피 비공개 테스트에 올려줘 <AAB 링크>` 로 맡길 수도 있어요)"
           : t.done;
       const extra = [links.file ? `파일: ${links.file}` : "", links.page ? `빌드 페이지(폰으로 열면 QR·설치): ${links.page}` : ""].filter(Boolean).join("\n");
       await say(`✅ 빌드가 끝났어요. ${done} ${r.html_url}${extra ? `\n${extra}` : "\n파일 링크는 실행 요약에 있어요."}`);
-      return;
+      return { ok: true, file: links.file, played };
     }
     const step = jobs.jobs.flatMap((j) => j.steps ?? []).find((s) => s.conclusion === "failure")?.name;
     const byHand =
@@ -410,9 +456,10 @@ export async function runTarget(deps: Deps, p: BuildPlace, target: BuildTarget, 
         ? "\n빌드는 됐는데 Play 가 업로드를 받지 않았어요. 이유는 실행 기록에, 빌드 파일(.aab) 링크는 실행 요약에 있어요. 앱의 첫 업로드라면 Play Console → 내부 테스트 → 새 버전 만들기에서 그 파일을 직접 올린 뒤 다시 빌드해 주세요."
         : "";
     await say(`❌ ${t.solo ? "업데이트" : "빌드"}가 실패했어요${step ? ` (단계: ${step})` : ""}. ${r.html_url}${byHand}`);
-    return;
+    return { ok: false };
   }
   await say(`⌛ ${Math.round(maxWait / 60_000)}분이 지나도 끝나지 않아 지켜보기를 멈췄어요. ${run.html_url}`);
+  return { ok: false };
 }
 
 /** 실행 기록에서 EAS 빌드 파일(.apk·.aab)과 빌드 페이지 링크를 찾는다. 못 찾으면 빈 값 */
