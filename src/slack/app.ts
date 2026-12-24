@@ -3,6 +3,8 @@ import { blocksToSlackMrkdwn, toSlackMrkdwn } from "../util/mrkdwn.js";
 import type { WebClient } from "@slack/web-api";
 import { approveChange, isDeployRequest, offerDeploy, rejectChange } from "../flows/change.js";
 import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendDeploy, parseBackendLink, runBackendDeploy } from "../flows/backenddeploy.js";
+import { isAdmin } from "../flows/automerge.js";
+import { isRevertRequest, revertLast } from "../flows/revert.js";
 import { isStatsRequest, parseLogRequest, showLogs, showStats } from "../flows/appstatus.js";
 import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
 import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
@@ -199,7 +201,7 @@ export function createSlackApp(
   };
   const allowed = new Set(deps.config.SLACK_ALLOWED_USERS);
   const isAllowed = (userId: string) => allowed.size === 0 || allowed.has(userId);
-  // SLACK_OPEN_ACCESS=true: 워크스페이스 누구나 앱 만들기·요청·배포 가능. 레포 연결/삭제는 SLACK_ALLOWED_USERS(관리자)만.
+  // SLACK_OPEN_ACCESS=true: 워크스페이스 누구나 앱 만들기·요청 가능. 배포·레포 연결/삭제는 SLACK_ALLOWED_USERS(관리자)만.
   const canUse = (userId: string) => deps.config.SLACK_OPEN_ACCESS || isAllowed(userId);
 
   const fail = (where: string) => (err: unknown) => app.logger.error(`[${where}]`, err);
@@ -389,6 +391,16 @@ export function createSlackApp(
       if (!images.length && isReviewStatusRequest(text)) {
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
         void offerReviewStatus(full, target, threadTs).catch(fail("review-status"));
+        return;
+      }
+      // "되돌려줘": 마지막 머지를 되돌리는 PR 과 배포 (관리자만, docs/plans/0033)
+      if (!images.length && isRevertRequest(text)) {
+        if (!isAdmin(deps, user)) {
+          await reply("되돌리기는 관리자(SLACK_ALLOWED_USERS)만 할 수 있어요.");
+          return;
+        }
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void revertLast(full, target, { threadTs, inThread: Boolean(event.thread_ts), userId: user }).catch(fail("revert"));
         return;
       }
       // "가입자 몇 명이야?" / "서버 로그 보여줘": 읽기만 하지만 운영 정보라 관리자만 (docs/plans/0032)
@@ -604,8 +616,8 @@ export function createSlackApp(
 
   app.action(ACTION_APPROVE, async ({ ack, body, action, respond }) => {
     await ack();
-    if (!canUse(body.user.id)) {
-      await respond({ response_type: "ephemeral", replace_original: false, text: "배포 권한이 없어요." });
+    if (!isAllowed(body.user.id)) {
+      await respond({ response_type: "ephemeral", replace_original: false, text: "배포는 관리자(SLACK_ALLOWED_USERS)만 할 수 있어요." });
       return;
     }
     const changeId = Number((action as { value?: string }).value);

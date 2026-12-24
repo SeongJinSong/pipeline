@@ -119,6 +119,9 @@ const BOT_SECRETS = [
   "APPS_IN_TOSS_API_KEY",
   "EXPO_TOKEN",
   "GOOGLE_PLAY_KEY_FILE",
+  "ASC_KEYS",
+  "ASC_KEY_DIR",
+  "ASC_REVIEW_PHONE",
 ];
 
 /** 에이전트 프로세스 환경: 봇 비밀값을 뺀다. keepApiKey=false 면 Anthropic 키도 빼서 구독 로그인을 쓰게 한다 */

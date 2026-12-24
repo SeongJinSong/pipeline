@@ -51,6 +51,15 @@ const schema = z.object({
     .default("true")
     .transform((v) => v === "true"),
 
+  /**
+   * 관리자(SLACK_ALLOWED_USERS)가 요청한 변경을 검사·리비 리뷰 통과 뒤 자동으로 머지·배포할지 (docs/plans/0033).
+   * false 면 예전처럼 [배포] 버튼으로만 머지한다. 리비가 꺼져 있으면 true 여도 버튼으로만.
+   */
+  AUTO_MERGE: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+
   // GitHub
   GITHUB_TOKEN: z.string().min(1),
   /** 새 앱 레포가 만들어질 owner (개인 계정 또는 org) */

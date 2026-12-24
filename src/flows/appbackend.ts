@@ -11,6 +11,9 @@ import { exec as realExec } from "../util/exec.js";
  * 스크립트가 apps 사용자로 npm ci → migrate → 재시작 → /health 확인, 실패하면 이전 버전으로 되돌린다.
  */
 
+/** 배포가 끝났을 때 알림의 앞머리 */
+export const BACKEND_DEPLOYED = "🖥 백엔드 배포 완료";
+
 export type Exec = typeof realExec;
 
 export const backendPort = (config: Pick<Config, "APPS_PORT_BASE">, app: Pick<AppRecord, "id"> & { backend_port?: number | null }) =>
@@ -38,7 +41,7 @@ export async function deployEc2Backend(
   try {
     const out = await exec(cmd, [...pre, app.slug, port, backendDir]);
     const last = out.stdout.trim().split("\n").at(-1) ?? "";
-    return `🖥 백엔드 배포 완료: ${appApiUrl(config, app.slug)}${last ? ` (${last.slice(0, 200)})` : ""}`;
+    return `${BACKEND_DEPLOYED}: ${appApiUrl(config, app.slug)}${last ? ` (${last.slice(0, 200)})` : ""}`;
   } catch (err) {
     return `⚠️ 백엔드 배포 실패. 이전 버전이 그대로 돌고 있어요.\n\`\`\`${describeError(err).slice(-1200)}\`\`\``;
   }

@@ -10,7 +10,9 @@ import { changeBlocks, deployOfferBlocks } from "../slack/blocks.js";
 import type { Deps } from "./context.js";
 import { describeError } from "../util/errors.js";
 import { uploadTossBundle } from "./toss.js";
-import { deployEc2Backend } from "./appbackend.js";
+import { BACKEND_DEPLOYED, deployEc2Backend } from "./appbackend.js";
+import { appAfterMerge } from "./appupdate.js";
+import { isAdmin, wantsHold } from "./automerge.js";
 import { offerIosBuildAfterMerge } from "./iosbuild.js";
 import { offerBackendDeploy } from "./backenddeploy.js";
 import { watchAppPreview } from "./apppreview.js";
@@ -72,8 +74,10 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       branch: "pending",
     });
     const branch = branchName(change.id, request);
-    store.updateChange(change.id, { branch });
-    change = { ...change, branch };
+    // 관리자가 요청(또는 추천안 확정)했고 직접 보고 머지하겠다는 말이 없으면 자동 머지 후보 (docs/plans/0033)
+    const auto_ok = isAdmin(deps, userId) && !wantsHold(request) ? 1 : 0;
+    store.updateChange(change.id, { branch, auto_ok });
+    change = { ...change, branch, auto_ok };
   } else if (fromReview) {
     store.updateChange(change.id, { status: "running" });
   } else {
@@ -82,6 +86,8 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
       status: "running",
       request: `${change.request}\n\n[추가 요청]\n${request}`,
       review_rounds: 0,
+      // 한 번이라도 관리자가 아닌 사람이 보탰거나 머지하지 말라고 했으면 버튼으로만 머지한다
+      ...(isAdmin(deps, userId) && !wantsHold(request) ? {} : { auto_ok: 0 }),
     });
   }
 
@@ -127,6 +133,8 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
     // 이전 PR 이 머지된 뒤 같은 브랜치에 올라간(= main 에 없는) 커밋을 새 브랜치로 옮긴다
     const carried = followUp?.merged ? await carryCommits(dir, followUp.branch, followUp.headSha) : undefined;
     if (carried?.count) {
+      // 앞 PR 뒤에 누가 보탠 커밋인지 여기서는 모른다: 사람이 보고 머지한다
+      store.updateChange(change.id, { auto_ok: 0 });
       await notifier.post(
         channel,
         carried.failed
@@ -313,7 +321,7 @@ export function isDeployRequest(text: string): boolean {
 }
 
 /**
- * 말로 배포를 요청하면 [배포] 버튼을 다시 띄운다. 머지는 버튼으로만 (Evan, 2026-12-01).
+ * 말로 배포를 요청하면 [배포] 버튼을 다시 띄운다.
  * 처리했으면 true. 이 스레드에 열린 PR 이 없으면 false (보통 요청으로 넘긴다).
  */
 export function offerDeploy(deps: Deps, app: AppRecord, threadTs: string): Promise<boolean> {
@@ -364,82 +372,98 @@ export function settledBlocks(blocks: unknown[] | undefined, note: string): unkn
   return [...kept, { type: "context", elements: [{ type: "mrkdwn", text: note }] }];
 }
 
-/** 승인 버튼: PR 머지 → Vercel 프로덕션 배포 확인 */
+/** 승인 버튼. 앱 작업 줄에 세운다 */
 export function approveChange(deps: Deps, changeId: number, userId: string, clicked?: ClickedMessage): Promise<void> {
   const change = deps.store.getChange(changeId);
   if (!change) return Promise.resolve();
   const app = deps.store.getApp(change.app_id)!;
-  return deps.queue.run(app.slug, async () => {
-    const { store, github, vercel, notifier } = deps;
-    const current = store.getChange(changeId)!;
-    if (current.status !== "preview" || !current.pr_number) {
-      if (clicked && (current.status === "merged" || current.status === "closed")) {
-        const note = current.status === "merged" ? "✅ 이미 머지된 PR 이에요" : "🗑️ 닫힌 PR 이에요";
-        await notifier.update(app.slack_channel_id, clicked.ts, note, settledBlocks(clicked.blocks, note)).catch(() => undefined);
-      }
-      await notifier.post(app.slack_channel_id, "이미 처리된 요청이에요.", { threadTs: current.slack_thread_ts });
-      return;
+  return deps.queue.run(app.slug, async () => void (await mergeChange(deps, app, changeId, userId, { clicked })));
+}
+
+/**
+ * PR 머지 → Vercel 프로덕션 배포 확인 → 백엔드 → 휴대폰 앱. 앱 작업 줄 안에서 부른다. 머지했으면 true.
+ * sha: 이 커밋일 때만 머지. auto: 버튼 없이 파피가 머지 (docs/plans/0033)
+ */
+export async function mergeChange(
+  deps: Deps,
+  app: AppRecord,
+  changeId: number,
+  userId: string,
+  { clicked, sha: expected, auto }: { clicked?: ClickedMessage; sha?: string; auto?: boolean } = {},
+): Promise<boolean> {
+  const { store, github, vercel, notifier } = deps;
+  const current = store.getChange(changeId)!;
+  if (current.status !== "preview" || !current.pr_number) {
+    if (clicked && (current.status === "merged" || current.status === "closed")) {
+      const note = current.status === "merged" ? "✅ 이미 머지된 PR 이에요" : "🗑️ 닫힌 PR 이에요";
+      await notifier.update(app.slack_channel_id, clicked.ts, note, settledBlocks(clicked.blocks, note)).catch(() => undefined);
     }
-    let sha: string;
-    let outside: PrInfo | undefined;
-    try {
-      sha = await github.mergePr(app.repo, current.pr_number);
-    } catch (err) {
-      // GitHub 에서 이미 머지됐으면 실패가 아니라 배포 마무리 (docs/plans/0012)
-      const pr = await github.getPr(app.repo, current.pr_number).catch(() => undefined);
-      if (!pr?.merged || !pr.mergeSha) {
-        // 충돌·필수 체크 실패 등: 머지하지 않고 프리뷰 상태 유지
-        console.error(err);
-        await notifier.post(
-          app.slack_channel_id,
-          `⚠️ 머지하지 못했어요. 운영에는 반영되지 않았어요.\n\`\`\`${describeError(err).slice(0, 800)}\`\`\`\n이 스레드에서 \`@봇 충돌 해결해줘\` 처럼 요청하면 이어서 고쳐요.`,
-          { threadTs: current.slack_thread_ts },
-        );
-        return;
-      }
-      sha = pr.mergeSha;
-      outside = pr;
+    await notifier.post(app.slack_channel_id, "이미 처리된 요청이에요.", { threadTs: current.slack_thread_ts });
+    return false;
+  }
+  let sha: string;
+  let outside: PrInfo | undefined;
+  try {
+    sha = await github.mergePr(app.repo, current.pr_number, expected);
+  } catch (err) {
+    // GitHub 에서 이미 머지됐으면 실패가 아니라 배포 마무리 (docs/plans/0012)
+    const pr = await github.getPr(app.repo, current.pr_number).catch(() => undefined);
+    if (!pr?.merged || !pr.mergeSha) {
+      // 충돌·필수 체크 실패 등: 머지하지 않고 프리뷰 상태 유지
+      console.error(err);
+      await notifier.post(
+        app.slack_channel_id,
+        `⚠️ 머지하지 못했어요. 운영에는 반영되지 않았어요.\n\`\`\`${describeError(err).slice(0, 800)}\`\`\`\n이 스레드에서 \`@봇 충돌 해결해줘\` 처럼 요청하면 이어서 고쳐요.`,
+        { threadTs: current.slack_thread_ts },
+      );
+      return false;
     }
-    store.updateChange(changeId, { status: "merged" });
-    const pr = `PR #${current.pr_number}`;
-    // 누른 버튼은 걷어 낸다. 남아 있으면 아무 일도 없었던 것처럼 보인다 (Evan, 2026-12-20)
-    if (clicked) {
-      await notifier
-        .update(app.slack_channel_id, clicked.ts, `${pr} 머지됨`, settledBlocks(clicked.blocks, `✅ <@${userId}> 님이 배포(머지)했어요 · ${pr}`))
-        .catch((err: unknown) => console.error(err));
-    }
-    const ts = await notifier.post(
-      app.slack_channel_id,
-      outside
-        ? `🚀 <@${userId}> ${pr} 은 GitHub 에서 이미 머지돼 있었어요. 배포를 마저 확인할게요…`
+    sha = pr.mergeSha;
+    outside = pr;
+  }
+  store.markMerged(changeId, sha);
+  const pr = `PR #${current.pr_number}`;
+  // 누른 버튼은 걷어 낸다. 남아 있으면 아무 일도 없었던 것처럼 보인다 (Evan, 2026-12-20)
+  if (clicked) {
+    await notifier
+      .update(app.slack_channel_id, clicked.ts, `${pr} 머지됨`, settledBlocks(clicked.blocks, `✅ <@${userId}> 님이 배포(머지)했어요 · ${pr}`))
+      .catch((err: unknown) => console.error(err));
+  }
+  const ts = await notifier.post(
+    app.slack_channel_id,
+    outside
+      ? `🚀 <@${userId}> ${pr} 은 GitHub 에서 이미 머지돼 있었어요. 배포를 마저 확인할게요…`
+      : auto
+        ? `🤖 <@${userId}> ${pr} 을 자동으로 머지했어요. 프로덕션 배포 중… 문제가 있으면 \`@파피 되돌려줘\` 라고 해 주세요.`
         : `🚀 <@${userId}> ${pr} 머지 완료. 프로덕션 배포 중…`,
-      { threadTs: current.slack_thread_ts },
+    { threadTs: current.slack_thread_ts },
+  );
+  // 결과로 바꿀 때도 누가·어느 PR 인지 남긴다 (바뀐 글은 알림이 다시 가지 않는다)
+  if (!app.vercel_project_id) {
+    await notifier.update(
+      app.slack_channel_id,
+      ts,
+      app.backend_host === "ec2"
+        ? `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 백엔드는 이어서 운영 서버에 올릴게요.`
+        : `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 이 레포의 자동 배포(Cloudflare 등)로 몇 분 안에 반영돼요.${app.production_url ? ` ${app.production_url}` : ""}`,
     );
-    // 결과로 바꿀 때도 누가·어느 PR 인지 남긴다 (바뀐 글은 알림이 다시 가지 않는다)
-    if (!app.vercel_project_id) {
-      await notifier.update(
-        app.slack_channel_id,
-        ts,
-        app.backend_host === "ec2"
-          ? `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 백엔드는 이어서 운영 서버에 올릴게요.`
-          : `✅ <@${userId}> ${pr} 을 \`${app.repo}\` main 에 머지했어요. 이 레포의 자동 배포(Cloudflare 등)로 몇 분 안에 반영돼요.${app.production_url ? ` ${app.production_url}` : ""}`,
-      );
-    } else {
-      const prod = await vercel.waitForCommit(app.vercel_project_id, sha);
-      const url = app.production_url ?? prod?.url;
-      await notifier.update(
-        app.slack_channel_id,
-        ts,
-        prod?.state === "READY"
-          ? `✅ <@${userId}> ${pr} 머지 · 프로덕션 배포 완료: ${url}`
-          : `⚠️ ${pr} 머지는 됐지만 배포 상태가 ${prod?.state ?? "확인 불가"}예요. Vercel 대시보드를 확인해 주세요.`,
-      );
-    }
-    await releaseTossBundle(deps, app, current, sha);
-    await releaseEc2Backend(deps, app, current);
-    await offerAppBuild(deps, app, current);
-    if (outside) await noteLeftBehind(deps, app, current, outside);
-  });
+  } else {
+    const prod = await vercel.waitForCommit(app.vercel_project_id, sha);
+    const url = app.production_url ?? prod?.url;
+    await notifier.update(
+      app.slack_channel_id,
+      ts,
+      prod?.state === "READY"
+        ? `✅ <@${userId}> ${pr} 머지 · 프로덕션 배포 완료: ${url}`
+        : `⚠️ ${pr} 머지는 됐지만 배포 상태가 ${prod?.state ?? "확인 불가"}예요. Vercel 대시보드를 확인해 주세요.`,
+    );
+  }
+  await releaseTossBundle(deps, app, current, sha);
+  const backendOk = await releaseEc2Backend(deps, app, current);
+  if (deps.config.AUTO_MERGE) await appAfterMerge(deps, app, current, { userId, backendOk });
+  else await offerAppBuild(deps, app, current);
+  if (outside) await noteLeftBehind(deps, app, current, outside);
+  return true;
 }
 
 /**
@@ -453,7 +477,7 @@ async function settleOutsideClose(deps: Deps, app: AppRecord, change: ChangeReco
     await deps.notifier.post(app.slack_channel_id, `ℹ️ PR #${change.pr_number} 은 GitHub 에서 닫혀 있어요.`, { threadTs });
     return;
   }
-  deps.store.updateChange(change.id, { status: "merged" });
+  deps.store.markMerged(change.id, pr.mergeSha);
   await deps.notifier.post(
     app.slack_channel_id,
     `ℹ️ PR #${change.pr_number} 은 [배포] 버튼이 아니라 GitHub 에서 직접 머지돼 있었어요. 머지 뒤 배포(백엔드 등)를 마저 할게요.`,
@@ -483,7 +507,7 @@ async function offerNextSteps(deps: Deps, app: AppRecord, change: ChangeRecord):
 }
 
 /** 머지된 PR 이 휴대폰 앱 코드를 바꿨으면 앱 배포(iOS 빌드) 버튼을 띄운다. 실패해도 머지 결과에는 영향 없음 */
-async function offerAppBuild(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<void> {
+export async function offerAppBuild(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<void> {
   if (!change.pr_number) return;
   await offerIosBuildAfterMerge(deps, app, change.slack_thread_ts, change.pr_number).catch((err: unknown) => console.error(err));
 }
@@ -532,15 +556,16 @@ function followUpPrompt(f: { pr: number; merged: boolean }, carried?: { count: n
   return lines.join("\n");
 }
 
-/** 백엔드를 기존 EC2 에 올리는 앱이면 머지된 기본 브랜치의 backend/ 를 배포한다 (docs/plans/0008) */
-async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<void> {
-  if (app.backend_host !== "ec2") return;
+/** 백엔드를 기존 EC2 에 올리는 앱이면 머지된 기본 브랜치의 backend/ 를 배포한다 (docs/plans/0008). 운영 서버가 main 과 같아졌으면 true */
+async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecord): Promise<boolean> {
+  if (app.backend_host !== "ec2") return false;
   const dir = join(deps.config.WORKSPACE_DIR, app.slug, `backend-${change.id}-${Date.now()}`);
   try {
     await mkdir(dir, { recursive: true });
     await deps.github.clone(app.repo, dir);
     const note = await deployEc2Backend(deps.config, app, dir);
     if (note) await deps.notifier.post(app.slack_channel_id, note, { threadTs: change.slack_thread_ts });
+    return !note || note.startsWith(BACKEND_DEPLOYED);
   } catch (err) {
     console.error(err);
     await deps.notifier.post(
@@ -548,6 +573,7 @@ async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecor
       `⚠️ 백엔드 배포를 준비하지 못했어요.\n\`\`\`${describeError(err).slice(0, 800)}\`\`\``,
       { threadTs: change.slack_thread_ts },
     );
+    return false;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }

@@ -25,6 +25,8 @@ export interface AppRecord {
   /** GitHub Project(v2) 보드 (만들지 못했으면 null) */
   project_id: string | null;
   project_url: string | null;
+  /** App Store 심사가 끝나면 보낼 앱 업데이트를 기다리는 스레드 (없으면 null, docs/plans/0033) */
+  update_pending: string | null;
   status: AppStatus;
   created_by: string;
   created_at: string;
@@ -46,6 +48,15 @@ export interface ChangeRecord {
   cost_usd: number;
   /** 리뷰어가 이 변경을 리뷰한 횟수 (사람이 새로 요청하면 0 으로) */
   review_rounds: number;
+  /** 1 = 관리자만 요청했고 머지하지 말라는 말이 없었다: 검사·리뷰 통과 시 자동 머지 (docs/plans/0033) */
+  auto_ok: number;
+  /** main 에 들어간 커밋과 시각 (되돌리기용) */
+  merge_sha: string | null;
+  merged_at: string | null;
+  /** 이 변경이 되돌리는 변경 id */
+  reverts: number | null;
+  /** 1 = 되돌렸다 */
+  reverted: number;
   created_at: string;
 }
 
@@ -273,6 +284,10 @@ export class Store {
     if (!changeCols.includes("review_rounds")) {
       this.db.exec("ALTER TABLE changes ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0");
     }
+    for (const [name, type] of [["auto_ok", "INTEGER NOT NULL DEFAULT 0"], ["merge_sha", "TEXT"], ["merged_at", "TEXT"], ["reverts", "INTEGER"], ["reverted", "INTEGER NOT NULL DEFAULT 0"]]) {
+      if (!changeCols.includes(name)) this.db.exec(`ALTER TABLE changes ADD COLUMN ${name} ${type}`);
+    }
+    if (!appCols.includes("update_pending")) this.db.exec("ALTER TABLE apps ADD COLUMN update_pending TEXT");
   }
 
   createApp(
@@ -349,6 +364,22 @@ export class Store {
     return this.db
       .prepare(`SELECT * FROM changes WHERE app_id = ? AND slack_thread_ts = ? AND pr_number IS NOT NULL ORDER BY id DESC LIMIT 1`)
       .get(appId, threadTs) as ChangeRecord | undefined;
+  }
+
+  /** 마지막으로 머지된 변경 (이미 되돌린 것은 뺀다). threadTs 를 주면 그 스레드에서만 */
+  getLastMerged(appId: number, threadTs?: string): ChangeRecord | undefined {
+    return this.db
+      .prepare(
+        `SELECT * FROM changes WHERE app_id = ? AND status = 'merged' AND reverted = 0 AND pr_number IS NOT NULL AND (? IS NULL OR slack_thread_ts = ?)
+         ORDER BY merged_at IS NULL, merged_at DESC, id DESC LIMIT 1`,
+      )
+      .get(appId, threadTs ?? null, threadTs ?? null) as ChangeRecord | undefined;
+  }
+
+  /** PR 이 main 에 들어갔다. 되돌리는 변경이면 원래 변경에 표시한다 */
+  markMerged(id: number, sha: string | null): void {
+    this.db.prepare(`UPDATE changes SET status = 'merged', merge_sha = ?, merged_at = ? WHERE id = ?`).run(sha, new Date().toISOString(), id);
+    this.db.prepare(`UPDATE changes SET reverted = 1 WHERE id = (SELECT reverts FROM changes WHERE id = ?)`).run(id);
   }
 
   createProposal(p: Pick<ProposalRecord, "app_id" | "slack_thread_ts" | "requested_by" | "request">): ProposalRecord {

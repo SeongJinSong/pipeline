@@ -3,6 +3,7 @@ import type { AppRecord } from "../store.js";
 import type { Deps } from "./context.js";
 import { needsFirstIosBuild, postFirstIosBuild } from "./appsetup.js";
 import { iosBuildBlocks, type BuildChoice } from "../slack/blocks.js";
+import { iosReviewState } from "./storereview.js";
 
 const section = (text: string) => ({ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } });
 
@@ -85,6 +86,13 @@ export const IOS_WORKFLOW = BUILD_TARGETS[0].workflow;
 export const PLAY_SUBMIT_STEP = "Play 내부 테스트에 올리기";
 const TTL_MS = 6 * 60 * 60 * 1000;
 
+/** 빌드를 돌리고 결과를 알릴 곳 */
+export interface BuildPlace {
+  repo: string;
+  channel: string;
+  threadTs: string;
+}
+
 interface PendingBuild {
   appId: number;
   repo: string;
@@ -104,6 +112,7 @@ export function isIosBuildRequest(text: string): boolean {
   if (!t || t.length > 40) return false;
   if (/(하지\s*마|말고|취소|어떻게|되나|될까|\?)/.test(t)) return false;
   if (/앱\s*(빌드|배포)/.test(t)) return true;
+  if (/앱\s*업데이트\s*(를\s*)?(좀\s*)?(해\s*(줘|주세요|라)?|보내\S*|올려\S*|진행\S*)?[.!~]*$/.test(t)) return true;
   const target = /(ios|아이폰|iphone|testflight|테스트\s*플라이트|android|aos|안드로이드|플레이\s*스토어|apk|eas|ota)/i.test(t);
   const verb = /(빌드|build|올려|배포|제출|만들어|뽑아|업데이트|update)/i.test(t);
   return target && verb;
@@ -307,13 +316,40 @@ export async function runIosBuild(deps: Deps, value: string, userId: string, pol
   const keys = key === "all" ? p.keys : [key];
   const targets = BUILD_TARGETS.filter((t) => keys.includes(t.key));
   if (!targets.length) throw new Error("모르는 빌드 대상이에요. 다시 요청해 주세요.");
+  if (key === "ota") {
+    // 심사 중인 앱의 내용이 바뀌지 않게 (docs/plans/0033). 확인하지 못하면 누른 사람의 판단을 따른다
+    const app = deps.store.getApp(p.appId);
+    const review = app ? await iosReviewState(deps, app) : undefined;
+    if (review?.state === "busy") {
+      const why = `App Store ${review.note}이라 앱 업데이트를 보내지 않았어요. 심사가 끝난 뒤 다시 요청해 주세요.`;
+      await deps.notifier.update(p.channel, p.messageTs, `📱 ${why}`);
+      throw new Error(why);
+    }
+  }
   const names = targets.map((t) => t.label).join(", ");
   const takes = targets.every((t) => t.takes) ? targets[0].takes : "20~30분";
   await deps.notifier.update(p.channel, p.messageTs, `🏗️ <@${userId}> 님이 시작했어요: ${names}. 보통 ${takes} 걸려요.`);
   await Promise.all(targets.map((t) => runTarget(deps, p, t, userId, poll)));
 }
 
-async function runTarget(deps: Deps, p: PendingBuild, target: BuildTarget, userId: string, poll: Poll): Promise<void> {
+/**
+ * main 에 머지되기만 해도 앱 업데이트가 나가는 레포인지. android: 안드로이드에만, all: iOS 에도(또는 알 수 없음), none: 버튼으로만
+ */
+export async function updateOnPush(deps: Deps, repo: string): Promise<"none" | "android" | "all"> {
+  const found = await findWorkflow(deps, repo, BUILD_TARGETS.find((t) => t.key === "ota")!);
+  if (!found || (found.yaml && !/^ {2}push:/m.test(found.yaml))) return "none";
+  return /github\.event_name == 'push' && 'android'/.test(found.yaml) ? "android" : "all";
+}
+
+/** 버튼 없이 EAS 업데이트를 보낸다 (자동 배포, docs/plans/0033). 워크플로가 없으면 false */
+export async function runUpdateNow(deps: Deps, place: BuildPlace, userId: string, poll: Poll = {}): Promise<boolean> {
+  const target = BUILD_TARGETS.find((t) => t.key === "ota")!;
+  if (!(await findWorkflow(deps, place.repo, target))) return false;
+  await runTarget(deps, place, target, userId, poll);
+  return true;
+}
+
+export async function runTarget(deps: Deps, p: BuildPlace, target: BuildTarget, userId: string, poll: Poll): Promise<void> {
   const gh = deps.github.octokit;
   const found = await findWorkflow(deps, p.repo, target);
   const t = { ...target, workflow: found?.file ?? target.workflow };

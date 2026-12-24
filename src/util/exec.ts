@@ -10,7 +10,7 @@ export interface ExecResult {
 export function exec(
   cmd: string,
   args: string[],
-  opts: { cwd?: string; env?: NodeJS.ProcessEnv; allowFail?: boolean; redact?: string[] } = {},
+  opts: { cwd?: string; env?: NodeJS.ProcessEnv; allowFail?: boolean; redact?: string[]; timeoutMs?: number } = {},
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
@@ -18,6 +18,7 @@ export function exec(
       // env 를 주면 그대로 쓴다 (부모 환경을 섞지 않음 → 키를 확실히 뺄 수 있게)
       env: opts.env ?? process.env,
       stdio: ["ignore", "pipe", "pipe"],
+      timeout: opts.timeoutMs,
     });
     let stdout = "";
     let stderr = "";

@@ -5,7 +5,7 @@
 글로벌셀의 챌똑이(`whitecubeinc/hermes-home`)에서 두 가지를 가져왔습니다.
 
 - **Slack Socket Mode**: 공개 엔드포인트 없이 맥북·사내 서버에서 봇을 운영
-- **멀티유저 쓰기 게이트**: 승인된 사람만 코드·배포를 바꿀 수 있고, 머지·배포는 명시적 승인이 따로 필요
+- **멀티유저 쓰기 게이트**: 승인된 사람만 코드·배포를 바꿀 수 있고, 머지·배포는 관리자의 요청(검사·리뷰 통과 시 자동, 0033) 또는 관리자의 [배포] 버튼이 필요
 
 챌똑이는 범용 에이전트(Hermes)가 Slack에서 무엇이든 하는 구조라면, pipeline은 **앱 하나 = 레포 하나 = Slack 채널 하나 = Vercel 프로젝트 하나**로 고정된 흐름에 집중합니다. 그래서 둘이 같이 써도 상태가 꼬이지 않고, 매번 같은 방식으로 배포돼요.
 
@@ -30,6 +30,8 @@ Slack (mujuhoney)
   │                            - sdk: Claude Agent SDK + API 키 (상시 서버용)
   │    github.ts             레포 생성, clone/push, PR, 머지, Actions 변수·시크릿
   │    vercel.ts             프로젝트 생성(GitHub 연동), 환경변수, 배포 상태 대기
+  ├─ src/flows/automerge.ts  관리자 요청이면 위험 파일 확인(changerisk.ts) → 검사 다시 → 자동 머지 (0033)
+  │                          머지 뒤 앱 업데이트는 appupdate.ts, "되돌려줘"는 revert.ts
   ├─ src/flows/iosbuild.ts   앱 채널 "iOS/안드로이드/앱 빌드해줘" 또는 앱 코드가 바뀐 PR 머지 뒤 → 대상 고르기 [iOS]/[Android]/[모두] → 앱 레포 <대상>-build.yml 실행(EAS → TestFlight·Play 내부 테스트) → 결과 알림 (0016~0018)
   ├─ src/flows/appstatus.ts  "가입자 몇 명이야?"·"서버 로그 보여줘" → root 스크립트 pipeline-app-ops 의 고정 집계·가린 로그만 (관리자, 0032)
   ├─ src/flows/appsetup.ts  "앱 출시 준비해줘" → 앱 레포 Secrets·Expo 프로젝트(integrations/expo.ts)·설정 PR → 첫 iOS 빌드 안내·[완료] (0022)
@@ -87,7 +89,7 @@ infra/bootstrap/             AWS 1회 설정: GitHub OIDC, 배포 역할, tfstat
 |---|---|---|
 | Vercel 프리뷰 | PR 브랜치에 push 될 때마다 | Vercel GitHub 연동 |
 | Vercel 프로덕션 | main 머지 | Vercel GitHub 연동 |
-| 앱 백엔드 (EC2, 기본) | [배포] 머지 후, 또는 "운영 배포해줘" → [운영 배포] (연결 앱은 먼저 "백엔드 연결 <포트>", 0019) | 봇이 `sudo -n pipeline-app-deploy` → pipeline-bot 의 systemd `app-<slug>` (Cloudflare Tunnel `api-<slug>.earnandrich.co.kr`) |
+| 앱 백엔드 (EC2, 기본) | 자동 머지·[배포] 머지 후, 또는 "운영 배포해줘" → [운영 배포] (연결 앱은 먼저 "백엔드 연결 <포트>", 0019) | 봇이 `sudo -n pipeline-app-deploy` → pipeline-bot 의 systemd `app-<slug>` (Cloudflare Tunnel `api-<slug>.earnandrich.co.kr`) |
 | AWS 백엔드 (lambda) | main 에 backend/·infra/ 변경 머지 | 앱 레포의 GitHub Actions (OIDC) |
 | 앱인토스 테스트 번들 | PR 커밋마다 (`apps-in-toss.config.*` 있는 레포) | 봇 서버가 `build:ait` → `ait deploy`(키) 또는 콘솔 MCP |
 | 앱인토스 main 번들 | [배포] 머지 후 | 봇 서버. 출시하기는 콘솔에서 사람 |

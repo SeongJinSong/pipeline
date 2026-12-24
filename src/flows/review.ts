@@ -5,6 +5,7 @@ import type { McpHttpServer } from "../integrations/toolserver.js";
 import type { AppRecord, ChangeRecord, ReviewRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import { exec } from "../util/exec.js";
+import { autoMerge } from "./automerge.js";
 import { requestChange } from "./change.js";
 import type { Deps } from "./context.js";
 
@@ -17,7 +18,7 @@ import type { Deps } from "./context.js";
  *
  * 봇끼리 Slack 이벤트로 대화하지 않는다. 두 페르소나가 같은 프로세스에 있어서 여기서 직접 순서를 정한다.
  * Slack 은 봇 메시지를 서로 다시 이벤트로 넘기지 않으므로 무한 루프가 생기지 않고, 왕복은 REVIEW_MAX_ROUNDS 로 막는다.
- * 머지는 여전히 사람이 [배포] 버튼으로 한다.
+ * 관리자가 요청한 변경은 리비가 고칠 점이 없다고 하면 자동으로 머지하고(automerge.ts), 나머지는 사람이 [배포] 버튼으로 한다.
  */
 
 /** 리뷰어가 요청한 수정이라는 표시 (Slack Member ID 자리에 들어간다) */
@@ -134,7 +135,9 @@ async function runReview(
             ? { kind: "nits_only" }
             : { kind: "approved" }
           : { kind: "max_rounds", maxRounds };
-      await announceLoopEnd(deps, app, change, outcome);
+      // 고칠 점이 없으면 자동 머지를 해 본다 (docs/plans/0033). 머지했으면 "사람 차례" 안내는 필요 없다
+      const auto = outcome.kind === "approved" || outcome.kind === "nits_only" ? await autoMerge(deps, app, change.id, headSha) : undefined;
+      if (auto?.kind !== "merged") await announceLoopEnd(deps, app, change, outcome, auto?.kind === "held" ? auto.why : undefined);
     }
   } catch (err) {
     console.error(err);
@@ -152,7 +155,7 @@ export type LoopOutcome =
   | { kind: "no_change" };
 
 /** 왕복 끝 안내 문구: Slack 만 봐도 대화가 끝났고 다음은 사람 차례라는 걸 알 수 있게 */
-export function loopEndMessage(outcome: LoopOutcome, pr: number | null, repo: string): string {
+export function loopEndMessage(outcome: LoopOutcome, pr: number | null, repo: string, held?: string): string {
   const why = {
     approved: "리비가 머지해도 좋다고 했어요.",
     nits_only: "리비 지적이 취향 차이(nit)뿐이라 더 고치지 않았어요.",
@@ -166,12 +169,13 @@ export function loopEndMessage(outcome: LoopOutcome, pr: number | null, repo: st
   return [
     `🏁 *파피·리비 리뷰 끝*${prLink}`,
     why,
+    ...(held ? [`✋ 자동으로 머지하지 않은 이유: ${held}`] : []),
     "이제 사람 차례예요: 괜찮으면 [🚀 배포] 버튼, 더 고칠 게 있으면 이 스레드에서 `@파피 …`, 다시 리뷰받으려면 `@리비`.",
   ].join("\n");
 }
 
-export async function announceLoopEnd(deps: Deps, app: AppRecord, change: ChangeRecord, outcome: LoopOutcome): Promise<void> {
-  await deps.notifier.post(app.slack_channel_id, loopEndMessage(outcome, change.pr_number, app.repo), {
+export async function announceLoopEnd(deps: Deps, app: AppRecord, change: ChangeRecord, outcome: LoopOutcome, held?: string): Promise<void> {
+  await deps.notifier.post(app.slack_channel_id, loopEndMessage(outcome, change.pr_number, app.repo, held), {
     threadTs: change.slack_thread_ts,
   });
 }
