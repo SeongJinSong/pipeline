@@ -107,7 +107,7 @@ sudo bash /home/pipeline/pipeline/deploy/apps-setup.sh earnandrich.co.kr pipelin
 | 앱 실행 사용자 | `apps` (로그인 불가, 봇 홈 `/home/pipeline` 못 읽음) |
 | 앱 폴더 | `/srv/apps/<앱>/releases/*`, `current`, `.env` (DB 접속 문자열, apps 만 읽음) |
 | 서비스 | `app-<앱>` (메모리 기본 256MB, 앱 `backend/package.json` 의 `pipeline.memoryMax` 로 64~1024M, 127.0.0.1:41xx), `cloudflared` |
-| 봇 권한 | `sudo -n /usr/local/sbin/pipeline-app-deploy` 하나만 (`/etc/sudoers.d/pipeline-apps`) |
+| 봇 권한 | `sudo -n /usr/local/sbin/pipeline-app-deploy` 하나만 (`/etc/sudoers.d/pipeline-apps`). '앱 상태 읽기'를 켜면 `pipeline-app-ops` 도 (`/etc/sudoers.d/pipeline-app-ops`) |
 
 ## 앱 DB 만들기 (앱마다 한 번)
 
@@ -125,6 +125,19 @@ aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시�
 | 앱 로그 | `sudo journalctl -u app-<앱> -n 100` |
 | 앱 재시작 | `sudo systemctl restart app-<앱>` |
 | 터널 로그 | `sudo journalctl -u cloudflared -n 50` |
+
+## 앱 상태 읽기 (docs/plans/0032)
+
+앱 채널의 `가입자 몇 명이야?`, `서버 로그 보여줘` 를 켜요. Mac 에서 한 번, 앱을 모두 적어 실행해요 (여러 번 해도 돼요. 읽기 전용 비밀번호만 바뀌어요):
+
+```bash
+aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시크릿 ARN> --query SecretString --output text \
+  | ssh pipeline-bot 'sudo bash /home/pipeline/pipeline/deploy/ops-setup.sh ohusai pogni stringphone'
+```
+
+- 앱마다 `app_<slug>_ro` 계정을 만들고 `ops-setup.sh` 의 `COLUMNS` 에 적힌 날짜·번호 열만 열어요. 새 표를 세려면 거기에 더하고 다시 실행해요.
+- 접속 정보는 `/etc/pipeline-apps-ro/<slug>` (root 만 읽음). 봇은 `/usr/local/sbin/pipeline-app-ops` 를 부를 뿐 접속 정보를 볼 수 없어요.
+- 끄기: `sudo rm /etc/sudoers.d/pipeline-app-ops`
 
 ## 접속 로그 보안 알림 (log-watch)
 
