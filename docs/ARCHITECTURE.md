@@ -18,7 +18,7 @@ Slack (mujuhoney)
 파피 = pipeline 봇 (Node 22, 이 레포)
   ├─ src/slack/app.ts        /newapp, /apps, @멘션, 배포·닫기 버튼, 권한 확인
   ├─ src/flows/launch.ts     아이디어 → 스펙 → 레포 → 채널 → Vercel → AWS 설정 → 첫 MVP
-  ├─ src/flows/propose.ts    앱 채널 요청의 입구: 바로 할지 판단, 읽기 전용 에이전트로 현황·추천안 → [이대로 개발] → change.ts (0029)
+  ├─ src/flows/propose.ts    앱 채널 요청의 입구: 바로 할지 판단, 읽기 전용 에이전트로 현황·추천안 → [이대로 개발] → change.ts (0029). 고칠 일이 아닌 질문은 이슈 없이 답만 (0031)
   ├─ src/flows/change.ts     요구사항 → 브랜치 → 에이전트 → PR → 프리뷰 → 승인/머지
   ├─ src/integrations/toolserver.ts + agenttools.ts  에이전트용 읽기 전용 도구 서버 (Slack 글·이미지, 이 레포 이슈, 127.0.0.1 MCP, 작업마다 비밀값)
   ├─ src/integrations/browser.ts                     헤드리스 Chromium 스크린샷 도구 (휴대폰 폭, 찍은 화면은 스레드에 올림, 0011)
@@ -33,6 +33,7 @@ Slack (mujuhoney)
   ├─ src/flows/automerge.ts  관리자 요청이면 위험 파일 확인(changerisk.ts) → 검사 다시 → 자동 머지 (0033)
   │                          머지 뒤 앱 업데이트는 appupdate.ts, "되돌려줘"는 revert.ts
   ├─ src/flows/iosbuild.ts   앱 채널 "iOS/안드로이드/앱 빌드해줘" 또는 앱 코드가 바뀐 PR 머지 뒤 → 대상 고르기 [iOS]/[Android]/[모두] → 앱 레포 <대상>-build.yml 실행(EAS → TestFlight·Play 내부 테스트) → 결과 알림 (0016~0018)
+  ├─ src/flows/appstatus.ts  "가입자 몇 명이야?"·"서버 로그 보여줘" → root 스크립트 pipeline-app-ops 의 고정 집계·가린 로그만 (관리자, 0032)
   ├─ src/flows/appsetup.ts  "앱 출시 준비해줘" → 앱 레포 Secrets·Expo 프로젝트(integrations/expo.ts)·설정 PR → 첫 iOS 빌드 안내·[완료] (0022)
   ├─ src/flows/release.ts    출시 필수 기능 점검(main 클론 → 문자열로 탈퇴·약관·애플 로그인 찾기) → 점검표·[빠진 필수 기능 만들기](→ requestChange)·사람 할 일 안내 (0023)
   ├─ src/flows/store.ts      "스토어 제출 준비해줘"·출시 준비 → main 의 store/ 점검(형식·라벨 유형·스크린샷 크기·수출 규정) → 점검표·라벨 답안 안내·[스토어 정보 초안 만들기](→ requestChange) (0024)

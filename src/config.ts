@@ -105,6 +105,8 @@ const schema = z.object({
     .transform((v) => v === "true"),
   /** 루트로 앱 백엔드를 배포하는 명령 (sudoers 로 이것만 허용). 인자: <slug> <port> <backend 폴더> */
   APPS_DEPLOY_COMMAND: z.string().default("sudo -n /usr/local/sbin/pipeline-app-deploy"),
+  /** 앱 상태(집계·가린 로그)를 읽는 명령 (deploy/ops-setup.sh 가 설치, docs/plans/0032). 인자: stats <slug> | logs <slug> <분> <줄 수> */
+  APPS_OPS_COMMAND: z.string().default("sudo -n /usr/local/sbin/pipeline-app-ops"),
   /** 앱 백엔드 포트는 APPS_PORT_BASE + 앱 id */
   APPS_PORT_BASE: z.coerce.number().int().default(4100),
 

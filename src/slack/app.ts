@@ -5,6 +5,7 @@ import { approveChange, isDeployRequest, offerDeploy, rejectChange } from "../fl
 import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendDeploy, parseBackendLink, runBackendDeploy } from "../flows/backenddeploy.js";
 import { isAdmin } from "../flows/automerge.js";
 import { isRevertRequest, revertLast } from "../flows/revert.js";
+import { isStatsRequest, parseLogRequest, showLogs, showStats } from "../flows/appstatus.js";
 import { cancelIosBuild, isIosBuildRequest, offerIosBuild, runIosBuild } from "../flows/iosbuild.js";
 import { finishFirstIosBuild, isAppSetupRequest, offerAppSetup, runAppSetup } from "../flows/appsetup.js";
 import { startReleaseFix } from "../flows/release.js";
@@ -400,6 +401,17 @@ export function createSlackApp(
         }
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
         void revertLast(full, target, { threadTs, inThread: Boolean(event.thread_ts), userId: user }).catch(fail("revert"));
+        return;
+      }
+      // "가입자 몇 명이야?" / "서버 로그 보여줘": 읽기만 하지만 운영 정보라 관리자만 (docs/plans/0032)
+      const logMinutes = images.length ? null : parseLogRequest(text);
+      if (!images.length && (logMinutes !== null || isStatsRequest(text))) {
+        if (!isAllowed(user)) {
+          await reply("가입자 수와 서버 로그는 관리자(SLACK_ALLOWED_USERS)만 볼 수 있어요.");
+          return;
+        }
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void (logMinutes !== null ? showLogs(full, target, threadTs, logMinutes) : showStats(full, target, threadTs)).catch(fail("app-status"));
         return;
       }
       // "iOS 빌드해줘" 는 코드 수정이 아니라 [빌드] 확인 버튼 (docs/plans/0016)
