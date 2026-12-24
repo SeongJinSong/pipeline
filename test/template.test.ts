@@ -83,7 +83,7 @@ it("EC2 백엔드 앱은 Lambda·Terraform 대신 Node 서버·마이그레이�
   const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
   await renderTemplate(
     dir,
-    { ...vars, APPS_DOMAIN: "earnandrich.co.kr", APP_DB: "app_run_crew" },
+    { ...vars, APPS_DOMAIN: "earnandrich.co.kr", APP_DB: "run_crew" },
     { backend: "ec2" },
   );
   expect(existsSync(join(dir, "infra"))).toBe(false);
@@ -94,14 +94,14 @@ it("EC2 백엔드 앱은 Lambda·Terraform 대신 Node 서버·마이그레이�
   const claude = await readFile(join(dir, "CLAUDE.md"), "utf8");
   expect(claude).toContain("기존 EC2 + shared-postgres");
   expect(claude).toContain("https://api-run-crew.earnandrich.co.kr");
-  expect(claude).toContain("`app_run_crew`");
+  expect(claude).toContain("`run_crew`");
   for (const f of ["CLAUDE.md", "README.md", "backend/src/server.mjs", "backend/package.json"]) {
     expect(await readFile(join(dir, f), "utf8")).not.toMatch(/__[A-Z_]+__/);
   }
 });
 
 it("EC2 앱에는 휴대폰 앱 시작 코드가 mobile-kit 으로 들어가고, 다른 앱에는 없다 (0035)", async () => {
-  const ec2 = { ...vars, APPS_DOMAIN: "earnandrich.co.kr", APP_DB: "app_run_crew", APP_ONE_LINER: '"같이" 뛰는\n동네 크루' };
+  const ec2 = { ...vars, APPS_DOMAIN: "earnandrich.co.kr", APP_DB: "run_crew", APP_ONE_LINER: '"같이" 뛰는\n동네 크루' };
   const make = async (o: Parameters<typeof renderTemplate>[2]) => {
     const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
     await renderTemplate(dir, ec2, o);

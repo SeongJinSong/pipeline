@@ -1,6 +1,6 @@
 # common-data
 
-여러 앱이 같이 쓰는 공용 데이터를 shared-postgres 의 `app_common` DB 에 하루 한 번 채워요. 지금은 **공휴일**만 있어요.
+여러 앱이 같이 쓰는 공용 데이터를 shared-postgres 의 `common` DB 에 하루 한 번 채워요. 지금은 **공휴일**만 있어요.
 
 | 표 | 출처 | 갱신 |
 |---|---|---|

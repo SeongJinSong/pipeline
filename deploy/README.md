@@ -118,7 +118,7 @@ aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시�
   | ssh pipeline-bot 'sudo bash /home/pipeline/pipeline/deploy/provision-app-db.sh <앱 slug>'
 ```
 
-`app_<slug>` DB·사용자를 만들고 `/srv/apps/<slug>/.env` 를 써요. 다시 실행하면 앱 비밀번호만 바뀌어요. 그다음 [배포] 머지마다 백엔드가 올라가요 (`npm install` → `migrate` → 재시작 → `/health`, 실패하면 이전 버전으로 되돌림).
+앱 이름 그대로(`-` 는 `_`) DB·사용자를 만들고 `/srv/apps/<slug>/.env` 를 써요. 다시 실행하면 앱 비밀번호만 바뀌어요. 다른 DB·계정과 이름이 겹치면 아무것도 바꾸지 않고 멈춰요 (못 쓰는 이름은 `db-names.sh`). 그다음 [배포] 머지마다 백엔드가 올라가요 (`npm install` → `migrate` → 재시작 → `/health`, 실패하면 이전 버전으로 되돌림).
 
 | 할 일 | 명령 |
 |---|---|
@@ -135,7 +135,7 @@ aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시�
   | ssh pipeline-bot 'sudo bash /home/pipeline/pipeline/deploy/ops-setup.sh ohusai pogni stringphone'
 ```
 
-- 앱마다 `app_<slug>_ro` 계정을 만들고 `ops-setup.sh` 의 `COLUMNS` 에 적힌 날짜·번호 열만 열어요. 새 표를 세려면 거기에 더하고 다시 실행해요.
+- 앱마다 `<slug>_ro` 계정을 만들고 `ops-setup.sh` 의 `COLUMNS` 에 적힌 날짜·번호 열만 열어요. 새 표를 세려면 거기에 더하고 다시 실행해요.
 - 접속 정보는 `/etc/pipeline-apps-ro/<slug>` (root 만 읽음). 봇은 `/usr/local/sbin/pipeline-app-ops` 를 부를 뿐 접속 정보를 볼 수 없어요.
 - 끄기: `sudo rm /etc/sudoers.d/pipeline-app-ops` (아래 '앱 설정 바꾸기'도 같이 꺼져요)
 
@@ -161,7 +161,7 @@ sudo systemctl disable --now app-<앱> && sudo rm /etc/systemd/system/app-<앱>.
 sudo rm -f /etc/cloudflared/proxy-port.d/<앱>   # Caddy 를 거치던 앱만 있음
 sudo rm /etc/cloudflared/apps.d/<앱>   # 그다음 아무 앱이나 한 번 배포하면 config.yml 이 다시 만들어져요
 sudo mv /srv/apps/<앱> /srv/apps/_deleted-<앱>-$(date +%Y%m%d)
-# DB 는 백업 후 관리자로: DROP DATABASE app_<앱>; DROP ROLE app_<앱>;
+# DB 는 백업 후 관리자로: DROP DATABASE "<앱>"; DROP ROLE "<앱>_ro"; DROP ROLE "<앱>";  (- 는 _, 앱 DB 이름이 맞는지 꼭 확인)
 ```
 
 ## 리뷰어 (Codex) 켜기 (선택)
@@ -182,4 +182,4 @@ sudo systemctl restart pipeline
 
 ## 공용 데이터 (common-data)
 
-여러 앱이 같이 쓰는 데이터(지금은 공휴일)를 `app_common` DB 에 하루 한 번 채워요. 앱은 읽기 전용 계정으로 읽어요. 설치·구조는 [common-data/README.md](common-data/README.md).
+여러 앱이 같이 쓰는 데이터(지금은 공휴일)를 `common` DB 에 하루 한 번 채워요. 앱은 읽기 전용 계정으로 읽어요. 설치·구조는 [common-data/README.md](common-data/README.md).

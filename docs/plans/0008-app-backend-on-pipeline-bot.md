@@ -14,7 +14,7 @@
 | 항목 | 지금 (Lambda 모드) | 제안 (EC2 모드) |
 |---|---|---|
 | 백엔드 코드 | `backend/` Lambda 핸들러 | `backend/` Node HTTP 서버 (포트는 앱마다 배정) |
-| DB | DynamoDB (Terraform) | shared-postgres 에 앱별 DB + 사용자 (`app_<slug>`) |
+| DB | DynamoDB (Terraform) | shared-postgres 에 앱별 DB + 사용자 (`<slug>`) |
 | 실행 | API Gateway + Lambda | pipeline-bot 의 systemd `app-<slug>`, 리눅스 사용자 `apps` (봇 `pipeline` 과 분리), `MemoryMax` 상한 |
 | 외부 주소·HTTPS | API Gateway URL | Cloudflare Tunnel (무료, 서버 포트 안 엶) → `api-<slug>.earnandrich.co.kr` |
 | 배포 | main 머지 → GitHub Actions OIDC → terraform | main 머지 → 봇이 `/srv/apps/<slug>` 에 받아 빌드 → `sudo` 로 허용된 스크립트 하나로 재시작 |
@@ -27,7 +27,7 @@
 |---|---|
 | Evan: Cloudflare 에서 터널 하나 만들고 토큰을 서버에 넣기 | pipeline-bot 에서 `cloudflared` 가 바깥으로만 연결, 들어오는 포트는 계속 0개 |
 | Evan: `sudo bash deploy/apps-setup.sh` (새 스크립트) | `apps` 사용자, `/srv/apps`, `app-*` 재시작만 허용하는 sudoers 한 줄 |
-| Evan(Mac, AWS 권한): `deploy/provision-app-db.sh <slug>` (새 스크립트) | Secrets Manager 의 dbadmin 으로 `app_<slug>` DB·사용자 생성, 비밀번호는 서버 `/srv/apps/<slug>/.env` 에만. 봇은 dbadmin 을 모름 |
+| Evan(Mac, AWS 권한): `deploy/provision-app-db.sh <slug>` (새 스크립트) | Secrets Manager 의 dbadmin 으로 `<slug>` DB·사용자 생성, 비밀번호는 서버 `/srv/apps/<slug>/.env` 에만. 봇은 dbadmin 을 모름 |
 
 ## 봇이 하는 것 (자동)
 
@@ -82,3 +82,9 @@
 - 다른 DB(upbit_cc, upbit_cdx, postgres)는 Postgres 기본값으로 PUBLIC 에 CONNECT 가 열려 있어, 앱 사용자도 접속은 할 수 있다 (테이블 권한은 없음). 막으려면 관리자로 `REVOKE CONNECT ON DATABASE upbit_cc, upbit_cdx FROM PUBLIC;` (실거래 봇 DB 라 Evan 확인 후, 이 PR 범위 밖).
 - 마이그레이션은 재시작 전에 적용되고 되돌려지지 않는다. 그래서 컬럼 추가처럼 이전 코드와도 맞는 변경만 쓴다 (앱 CLAUDE.md 에 적음).
 - 같은 서버라 파피 작업이 메모리를 많이 쓰면 앱이 느려질 수 있다. 앱 합계 700MB 또는 OOM 1회면 앱 서버를 뗀다.
+
+## 2026-12-25 DB 이름에서 `app_` 접두사 빼기
+
+- DB·계정 이름은 앱 이름 그대로(`-` 는 `_`), 읽기 전용 계정은 `<slug>_ro`, 공용 DB 는 `common`. 운영 DB 는 이미 새 이름이다.
+- 접두사가 없으면 앱이 아닌 DB·계정과 이름이 겹칠 수 있다. `deploy/db-names.sh` 가 못 쓰는 이름을 거절하고, `provision-app-db.sh` 는 이미 있는 이름인데 그 앱 `.env` 가 쓰는 것이 아니면 아무것도 바꾸지 않고 멈춘다.
+- 버린 대안: 금지 목록만 두기 (목록에 빠진 DB 를 못 막음).

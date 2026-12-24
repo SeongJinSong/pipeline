@@ -27,7 +27,7 @@ const vars = {
   PRODUCTION_URL: "https://run-crew.vercel.app",
   PROJECT_URL: "https://github.com/users/me/projects/1",
   APPS_DOMAIN: "example.kr",
-  APP_DB: "app_run_crew",
+  APP_DB: "run_crew",
 };
 
 async function render(backend: "none" | "ec2", legal = legalVars({ LEGAL_COMPANY: "TSJ", LEGAL_OWNER: "송성진", LEGAL_EMAIL: "hi@example.com" }, new Date("2026-12-21T00:00:00Z"))) {

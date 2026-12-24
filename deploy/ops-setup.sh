@@ -6,12 +6,15 @@
 #     | ssh pipeline-bot 'sudo bash /home/pipeline/pipeline/deploy/ops-setup.sh <slug> [<slug> …]'
 #
 # 하는 일: pipeline-app-ops 를 root 소유로 설치, 봇에게 그 스크립트만 sudo 허용,
-#          앱마다 읽기 전용 DB 계정 app_<slug>_ro 를 만들고 아래 COLUMNS 의 열만 연다.
+#          앱마다 읽기 전용 DB 계정 <slug>_ro 를 만들고 아래 COLUMNS 의 열만 연다.
 # 앱에 표가 새로 생겨 세고 싶으면 COLUMNS 에 더하고 다시 실행한다.
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "sudo 로 실행해주세요"; exit 1; }
 [[ $# -ge 1 ]] || { echo "앱 slug 를 하나 이상 주세요"; exit 1; }
-for s in "$@"; do [[ $s =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || { echo "slug 형식이 아니에요: $s"; exit 1; }; done
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=deploy/db-names.sh
+source "$HERE/db-names.sh"
+for s in "$@"; do app_db_name "$s" >/dev/null || exit 1; done
 
 # 셀 수 있는 열 전부. 이름·이메일·글·사진·일정 내용은 넣지 않는다 (표.열)
 COLUMNS="users.created_at couples.created_at events.created_at todos.created_at photos.created_at inquiries.created_at
@@ -25,7 +28,6 @@ DB_SSLMODE=${DB_SSLMODE:-require}
 CONN_DIR=${CONN_DIR:-/etc/pipeline-apps-ro}
 SBIN=${SBIN:-/usr/local/sbin}
 SUDOERS_DIR=${SUDOERS_DIR:-/etc/sudoers.d}
-HERE=$(cd "$(dirname "$0")" && pwd)
 
 SECRET=$(cat)
 ADMIN=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["username"])' <<<"$SECRET")
@@ -36,27 +38,27 @@ psqla() { psql -X "host=$DB_HOST port=$DB_PORT dbname=$1 user=$ADMIN sslmode=$DB
 
 install -d -o root -g root -m 700 "$CONN_DIR"
 for SLUG in "$@"; do
-  DB=app_${SLUG//-/_}
+  DB=$(app_db_name "$SLUG")
   ROLE=${DB}_ro
   [[ $(psqla postgres <<<"SELECT 1 FROM pg_database WHERE datname='$DB'") == 1 ]] || { echo "⚠️ DB $DB 가 없어 건너뛰었어요"; continue; }
   PW=$(openssl rand -hex 24)
   EXISTS=$(psqla postgres <<<"SELECT 1 FROM pg_roles WHERE rolname='$ROLE'")
   # 비밀번호가 프로세스 목록에 보이지 않게 SQL 은 표준입력으로만 넘긴다
   psqla postgres <<SQL
-$([[ $EXISTS == 1 ]] && echo ALTER || echo CREATE) ROLE $ROLE WITH LOGIN NOINHERIT CONNECTION LIMIT 3 PASSWORD '$PW';
-ALTER ROLE $ROLE SET default_transaction_read_only = on;
-ALTER ROLE $ROLE SET statement_timeout = '10s';
-GRANT CONNECT ON DATABASE $DB TO $ROLE;
+$([[ $EXISTS == 1 ]] && echo ALTER || echo CREATE) ROLE "$ROLE" WITH LOGIN NOINHERIT CONNECTION LIMIT 3 PASSWORD '$PW';
+ALTER ROLE "$ROLE" SET default_transaction_read_only = on;
+ALTER ROLE "$ROLE" SET statement_timeout = '10s';
+GRANT CONNECT ON DATABASE "$DB" TO "$ROLE";
 SQL
   # 앞서 연 것을 모두 닫고 목록에 있는 열만 다시 연다
   psqla "$DB" <<SQL
 SET client_min_messages = error;
-GRANT USAGE ON SCHEMA public TO $ROLE;
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM $ROLE;
-SELECT format('REVOKE ALL (%I) ON public.%I FROM $ROLE', a.attname, c.relname)
+GRANT USAGE ON SCHEMA public TO "$ROLE";
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "$ROLE";
+SELECT format('REVOKE ALL (%I) ON public.%I FROM "$ROLE"', a.attname, c.relname)
   FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL \gexec
-SELECT format('GRANT SELECT (%I) ON public.%I TO $ROLE', a.attname, c.relname)
+SELECT format('GRANT SELECT (%I) ON public.%I TO "$ROLE"', a.attname, c.relname)
   FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND NOT a.attisdropped
    AND c.relname || '.' || a.attname = ANY (regexp_split_to_array('$(echo $COLUMNS)', ' ')) \gexec

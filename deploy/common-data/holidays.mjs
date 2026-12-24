@@ -1,4 +1,4 @@
-// 공휴일: 공공데이터포털 한국천문연구원_특일 정보(getRestDeInfo) → app_common.holidays
+// 공휴일: 공공데이터포털 한국천문연구원_특일 정보(getRestDeInfo) → common.holidays
 // 올해·내년을 받아, 받은 해는 정부 데이터와 똑같이 맞춘다(추가·취소·이름 변경). 오류·빈 응답이면 그 해는 그대로 둔다.
 const ENDPOINT = "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo";
 

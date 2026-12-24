@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shared-postgres 에 공용 DB app_common 과 계정 두 개를 만든다. 한 번, 사람이 실행한다.
+# shared-postgres 에 공용 DB common 과 계정 두 개를 만든다. 한 번, 사람이 실행한다.
 #   common_data   : 소유자(쓰기). 비밀번호는 /srv/common-data/.env 에만
 #   common_reader : 앱용 읽기 전용. 주소는 /srv/common-data/reader.env (root 600) 에 두고, 앱 .env 에 옮겨 쓴다
 # 관리자 비밀번호는 provision-app-db.sh 처럼 Mac 의 AWS 권한으로 꺼내 표준입력으로만 넘긴다:
@@ -11,7 +11,7 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "sudo 로 실행해주세요"; exit 1; }
 DB_HOST=${DB_HOST:-shared-postgres.ct8iikso4s6y.ap-northeast-2.rds.amazonaws.com}
-DB=app_common OWNER=common_data READER=common_reader
+DB=common OWNER=common_data READER=common_reader
 
 SECRET=$(cat)
 ADMIN_USER=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["username"])' "$SECRET")
@@ -21,6 +21,10 @@ unset SECRET
 OWNER_PW=$(openssl rand -hex 24)
 READER_PW=$(openssl rand -hex 24)
 psqla() { psql "host=$DB_HOST port=5432 dbname=${PGDB:-postgres} user=$ADMIN_USER sslmode=require" -v ON_ERROR_STOP=1 -qAt "$@"; }
+
+# 같은 이름의 다른 DB 면 비밀번호를 바꾸기 전에 멈춘다
+CUR_OWNER=$(psqla -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='$DB'")
+[[ -z $CUR_OWNER || $CUR_OWNER == "$OWNER" ]] || { echo "❌ DB $DB 의 주인이 $OWNER 가 아니라 $CUR_OWNER 예요. 아무것도 바꾸지 않았어요" >&2; exit 1; }
 
 for pair in "$OWNER:$OWNER_PW" "$READER:$READER_PW"; do
   role=${pair%%:*} pw=${pair#*:}

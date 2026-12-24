@@ -6,7 +6,7 @@
 - 오후사이가 공휴일을 앱 안에서 받아 자기 DB 에 넣고 있었다. 공휴일·기념일처럼 앱과 상관없는 공용 데이터는 앱마다 따로 받지 않고 한 곳에서 받아 여러 앱이 읽게 한다 (Evan 결정 2026-12-20: "pipeline 레포 + 공용 DB 읽기").
 
 ## 결정
-- shared-postgres 에 공용 DB `app_common` 을 만든다. 쓰기는 소유 계정 `common_data`, 앱은 읽기 전용 `common_reader` 로만 읽는다 (`provision.sh`).
+- shared-postgres 에 공용 DB `common` 을 만든다. 쓰기는 소유 계정 `common_data`, 앱은 읽기 전용 `common_reader` 로만 읽는다 (`provision.sh`).
 - 하루 한 번(06:10 KST) `common-data.timer` 가 한국천문연구원 특일정보 `getRestDeInfo` 로 올해·내년 공휴일을 받는다. 해마다 트랜잭션으로 지우고 다시 넣고, 응답이 비거나 실패하면 그 해는 건드리지 않는다.
 - 올해 받기가 실패하면 서비스가 실패로 끝나 1시간 뒤 다시 시도한다(최대 6회). systemd 실패는 log-watch 가 알린다.
 - 전용 리눅스 사용자 `commondata`, 메모리 96M, `/srv/common-data/.env` 에 접속 문자열과 API 키.
