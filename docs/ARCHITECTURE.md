@@ -31,6 +31,7 @@ Slack (mujuhoney)
   │    github.ts             레포 생성, clone/push, PR, 머지, Actions 변수·시크릿
   │    vercel.ts             프로젝트 생성(GitHub 연동), 환경변수, 배포 상태 대기
   ├─ src/flows/iosbuild.ts   앱 채널 "iOS/안드로이드/앱 빌드해줘" 또는 앱 코드가 바뀐 PR 머지 뒤 → 대상 고르기 [iOS]/[Android]/[모두] → 앱 레포 <대상>-build.yml 실행(EAS → TestFlight·Play 내부 테스트) → 결과 알림 (0016~0018)
+  ├─ src/flows/appstatus.ts  "가입자 몇 명이야?"·"서버 로그 보여줘" → root 스크립트 pipeline-app-ops 의 고정 집계·가린 로그만 (관리자, 0032)
   ├─ src/flows/appsetup.ts  "앱 출시 준비해줘" → 앱 레포 Secrets·Expo 프로젝트(integrations/expo.ts)·설정 PR → 첫 iOS 빌드 안내·[완료] (0022)
   ├─ src/flows/release.ts    출시 필수 기능 점검(main 클론 → 문자열로 탈퇴·약관·애플 로그인 찾기) → 점검표·[빠진 필수 기능 만들기](→ requestChange)·사람 할 일 안내 (0023)
   ├─ src/flows/store.ts      "스토어 제출 준비해줘"·출시 준비 → main 의 store/ 점검(형식·라벨 유형·스크린샷 크기·수출 규정) → 점검표·라벨 답안 안내·[스토어 정보 초안 만들기](→ requestChange) (0024)

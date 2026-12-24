@@ -14,6 +14,7 @@ date: 2026-11-28
 | #88 | 파피가 큰 작업을 나눠서 병렬로 처리하고 취합하기 | bot | 🟡 | 0028 PR, 병합 후 update.sh |
 | #86 | EAS 업데이트 버튼이 포그니의 app-update.yml 을 못 찾음 | bot | 🟡 | 0027 후속 PR |
 | #84 | 앱 배포 버튼에 EAS 업데이트(코드만 빠르게 반영) 추가 | bot | 🟡 | 0027 PR, 앱 레포에 eas-update.yml 필요 (오후사이 먼저) |
+| #97 | 가입자·접속자 수와 서버 로그 보기 | infra | 🔴 | 0032 PR, 병합 후 update.sh + ops-setup.sh |
 | #82 | 앱 빌드 카드에 안드로이드 APK(폰 설치용) 버튼 | bot | 🟡 | 0026 PR, 병합 후 update.sh |
 | #41 | 파피·리비가 작업 서버에서 휴대폰 화면 스크린샷을 찍고 Slack 에 올리기 | infra | 🔴 | 0011 PR, 병합 후 update.sh + Slack files:write |
 | #42 | GitHub 에서 직접 머지된 PR 을 알아채고 후속 PR·백엔드 배포하기 | bot | 🟡 | 0012 PR (#41 과 같은 PR) |

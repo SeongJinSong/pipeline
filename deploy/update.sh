@@ -24,5 +24,9 @@ bash "$APP_DIR/deploy/browser-setup.sh" || echo "⚠️ 브라우저 준비에 �
 if [[ -f /usr/local/sbin/pipeline-app-deploy ]]; then
   install -o root -g root -m 755 "$APP_DIR/deploy/app-deploy.sh" /usr/local/sbin/pipeline-app-deploy
 fi
+# 앱 상태 읽기 스크립트를 쓰는 서버면 같이 최신으로 (docs/plans/0032)
+if [[ -f /usr/local/sbin/pipeline-app-ops ]]; then
+  install -o root -g root -m 755 "$APP_DIR/deploy/app-ops.sh" /usr/local/sbin/pipeline-app-ops
+fi
 systemctl restart pipeline
 echo "✅ $before → $after 로 업데이트하고 재시작했어요. 로그: journalctl -u pipeline -f"
