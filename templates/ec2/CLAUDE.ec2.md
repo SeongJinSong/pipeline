@@ -9,4 +9,10 @@
 - 배포: Slack [배포]로 main 에 머지되면 파이프라인이 `backend/` 를 서버에 올리고 `npm ci --omit=dev` → `npm run migrate` → 재시작 → `/health` 확인. 실패하면 이전 버전으로 되돌린다.
 - 새 AWS 리소스(Terraform)는 만들지 않는다. `infra/` 는 이 앱에 없다.
 - 약관 페이지는 `backend/src/legal.mjs`(내용 `backend/legal.json`), 탈퇴 때 외부 연결 끊기는 `backend/src/account/` (카카오·애플·구글).
+- 앱 오류 보고와 개발자에게 문의하기는 `backend/src/appkit.mjs`·`inquiry.mjs`. `inquiry.mjs` 는 여러 앱이 같은 파일이라 이 앱에서만 고치지 않는다.
 - 백엔드 수정 후 `cd backend && npm install && npm run check` 가 통과해야 한다.
+
+## 휴대폰 앱을 만들 때
+- `mobile-kit/` 에서 시작한다: `git mv mobile-kit mobile`, 순서는 그 안의 `README.md`. 새 Expo 프로젝트를 따로 만들지 않는다.
+- 버튼·입력칸·시트·설정 줄·탈퇴·문의·오류 화면은 `src/kit` 의 부품을 쓴다. 이 앱의 색·글씨·크기는 `src/lib/theme.ts` 의 `kit` 값만 고친다. 부품이 모자라면 키트에 더하고 계획 문서에 적는다.
+- 입력칸이 있는 화면은 `FormScreen`, 아래에서 올라오는 창은 `Sheet`. `KeyboardAvoidingView` 를 화면마다 새로 쓰지 않는다 (안드로이드에서 가린다).

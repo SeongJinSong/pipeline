@@ -7,6 +7,9 @@ export const TOSS_TEMPLATE_DIR = new URL("../../templates/toss/", import.meta.ur
 /** 백엔드를 기존 EC2 + shared-postgres 에 올리는 앱에 덧씌우는 파일 (docs/plans/0008) */
 export const EC2_TEMPLATE_DIR = new URL("../../templates/ec2/", import.meta.url).pathname;
 
+/** 휴대폰 앱 시작 코드 (Expo + 공통 키트). EC2 앱 레포에 mobile-kit/ 으로 넣는다 (docs/plans/0035) */
+export const MOBILE_KIT_DIR = new URL("../../templates/mobile/kit/", import.meta.url).pathname;
+
 /** 백엔드 없음 / AWS Lambda + DynamoDB (Terraform) / 기존 EC2 + shared-postgres */
 export type BackendKind = "none" | "lambda" | "ec2";
 /** 템플릿이 넣는 앱인토스 SDK 버전 (ait deploy 는 1.4.0 이상 필요) */
@@ -32,9 +35,14 @@ export async function renderTemplate(
     }
   }
   if (backend === "ec2") await addEc2Overlay(dest);
+  // 토스 미니앱은 웹으로만 낸다
+  if (backend === "ec2" && !withToss) await cp(MOBILE_KIT_DIR, join(dest, "mobile-kit"), { recursive: true });
+  if (vars.APP_SLUG) vars = { APP_ID: appIdSegment(vars.APP_SLUG), ...vars };
+  // 소개 문구에 따옴표나 줄바꿈이 있어도 app.json·legal.json 이 깨지지 않게
+  const jsonVars = Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, JSON.stringify(v).slice(1, -1)]));
   for (const file of await walk(dest)) {
     const text = await readFile(file, "utf8");
-    const out = render(text, vars);
+    const out = render(text, file.endsWith(".json") ? jsonVars : vars);
     if (out !== text) await writeFile(file, out);
   }
 }
@@ -86,6 +94,9 @@ async function addEc2Overlay(dest: string): Promise<void> {
   await writeFile(join(dest, "backend/legal.json"), `${JSON.stringify(legal, null, 2)}\n`);
   await rm(join(dest, "legal.json"));
 }
+
+/** 앱 식별자 kr.<여기>.app. 안드로이드는 - 와 숫자로 시작하는 이름을 받지 않는다 */
+export const appIdSegment = (slug: string) => slug.replace(/[^a-z0-9]/g, "").replace(/^(?=\d)/, "app");
 
 /** shared-postgres 의 앱 DB·사용자 이름: app_<slug, - 는 _> (deploy/provision-app-db.sh 와 같은 규칙) */
 export const appDbName = (slug: string) => `app_${slug.replace(/-/g, "_")}`;

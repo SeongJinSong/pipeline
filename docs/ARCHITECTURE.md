@@ -55,8 +55,10 @@ Slack (mujuhoney)
   └─ templates/ec2/          (APPS_BACKEND=ec2, 기본) 기존 EC2 위 Node 서버 + shared-postgres (docs/plans/0008)
        backend/src/legal.mjs /terms·/privacy·/account-deletion·/support (backend/legal.json 으로 그림, 0023·0024)
        backend/src/account/  카카오 unlink·애플 로그인 검증·토큰 철회·구글 철회 도우미 (0023)
+       backend/src/appkit.mjs·inquiry.mjs  앱 오류 보고, 개발자에게 문의하기 (0035)
        .github/workflows/    main 머지 시 OIDC로 terraform apply → API URL 을 Vercel env 로
        CLAUDE.md             에이전트가 읽는 레포 규칙
+  └─ templates/mobile/kit/   휴대폰 앱 시작 코드 (Expo + 공통 키트). EC2 앱 레포에 mobile-kit/ 으로 들어간다 (0035)
 
 infra/bootstrap/             AWS 1회 설정: GitHub OIDC, 배포 역할, tfstate 버킷
 ```

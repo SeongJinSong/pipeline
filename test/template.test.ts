@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { renderTemplate } from "../src/util/template.js";
+import { appIdSegment, renderTemplate } from "../src/util/template.js";
 
 const vars = {
   APP_NAME: "러닝크루",
@@ -98,4 +98,29 @@ it("EC2 백엔드 앱은 Lambda·Terraform 대신 Node 서버·마이그레이�
   for (const f of ["CLAUDE.md", "README.md", "backend/src/server.mjs", "backend/package.json"]) {
     expect(await readFile(join(dir, f), "utf8")).not.toMatch(/__[A-Z_]+__/);
   }
+});
+
+it("EC2 앱에는 휴대폰 앱 시작 코드가 mobile-kit 으로 들어가고, 다른 앱에는 없다 (0035)", async () => {
+  const ec2 = { ...vars, APPS_DOMAIN: "earnandrich.co.kr", APP_DB: "app_run_crew", APP_ONE_LINER: '"같이" 뛰는\n동네 크루' };
+  const make = async (o: Parameters<typeof renderTemplate>[2]) => {
+    const dir = join(await mkdtemp(join(tmpdir(), "tpl-")), "out");
+    await renderTemplate(dir, ec2, o);
+    return dir;
+  };
+  const dir = await make({ backend: "ec2" });
+  const app = JSON.parse(await readFile(join(dir, "mobile-kit/app.json"), "utf8")).expo;
+  expect([app.name, app.slug, app.scheme]).toEqual(["러닝크루", "run-crew", "runcrew"]);
+  expect(app.description).toBe('"같이" 뛰는\n동네 크루'); // 따옴표가 있어도 JSON 이 깨지지 않는다
+  // 안드로이드 패키지 이름에는 - 를 쓸 수 없다
+  expect([app.ios.bundleIdentifier, app.android.package]).toEqual(["kr.runcrew.app", "kr.runcrew.app"]);
+  expect(app.ios.usesAppleSignIn).toBe(true);
+  for (const f of ["package.json", "README.md", "src/app/login.tsx", "src/app/_layout.tsx"]) {
+    expect(await readFile(join(dir, "mobile-kit", f), "utf8"), f).not.toMatch(/__[A-Z_]+__/);
+  }
+  expect(existsSync(join(dir, "mobile-kit/src/kit/sheet.tsx"))).toBe(true);
+  expect(existsSync(join(dir, "mobile"))).toBe(false); // 옮기기 전에는 휴대폰 앱이 있는 레포로 보지 않는다
+  expect(existsSync(join(dir, "backend/migrations/002_inquiries.sql"))).toBe(true);
+  expect(existsSync(join(await make({ backend: "none" }), "mobile-kit"))).toBe(false);
+  expect(existsSync(join(await make({ backend: "ec2", withToss: true }), "mobile-kit"))).toBe(false);
+  expect(appIdSegment("3-min")).toBe("app3min");
 });
