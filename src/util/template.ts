@@ -98,5 +98,5 @@ async function addEc2Overlay(dest: string): Promise<void> {
 /** 앱 식별자 kr.<여기>.app. 안드로이드는 - 와 숫자로 시작하는 이름을 받지 않는다 */
 export const appIdSegment = (slug: string) => slug.replace(/[^a-z0-9]/g, "").replace(/^(?=\d)/, "app");
 
-/** shared-postgres 의 앱 DB·사용자 이름: app_<slug, - 는 _> (deploy/provision-app-db.sh 와 같은 규칙) */
-export const appDbName = (slug: string) => `app_${slug.replace(/-/g, "_")}`;
+/** shared-postgres 의 앱 DB·사용자 이름: 앱 이름 그대로, - 만 _ 로 (deploy/db-names.sh 와 같은 규칙) */
+export const appDbName = (slug: string) => slug.replace(/-/g, "_");

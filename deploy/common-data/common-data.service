@@ -1,5 +1,5 @@
 [Unit]
-Description=common-data (공용 데이터: 공휴일 → app_common)
+Description=common-data (공용 데이터: 공휴일 → common)
 After=network-online.target
 Wants=network-online.target
 # 재시작 한도는 [Unit] 에 있어야 적용된다: 1시간 간격으로 처음 + 재시도 5번까지
