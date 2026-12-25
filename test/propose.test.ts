@@ -1,7 +1,7 @@
 import { access, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.js";
 import type { Deps } from "../src/flows/context.js";
 import { approveProposal, type ChangePlan, declineProposal, handleAppRequest, isDirectRequest, isGoAhead, isStop } from "../src/flows/propose.js";
@@ -13,6 +13,7 @@ import { SerialQueue } from "../src/util/serial.js";
 const plan = (over: Partial<ChangePlan> = {}): ChangePlan => ({
   kind: "propose",
   reply: "",
+  brief: "",
   current: "사진을 크게 볼 수만 있어요.",
   recommendation: "크게 보기 화면에 [저장] 버튼을 넣을게요.",
   notes: ["새 앱 빌드가 필요해요."],
@@ -127,6 +128,31 @@ describe("개발 전 추천안 확인", () => {
     expect(planCalls).toHaveLength(2);
     expect(builds[0].prompt).toContain("여러 장을 골라 저장할게요.");
     expect(builds[0].prompt).toContain("- 여러 장도 되게 해줘");
+  });
+
+  it("조사·글 요청이면 이슈·개발 없이 앱 정보만 넘겨 초안을 올린다", async () => {
+    const prompts: string[] = [];
+    deps.claude.generate = (async (_s: unknown, _sys: string, prompt: string) => {
+      prompts.push(prompt);
+      return { answer: "아는 분께 먼저 보내요. <!channel>", drafts: [{ title: "카톡", text: "써 봐 주세요 <3" }], sources: [{ title: "규정", url: "https://example.com/r" }, { title: "이상함", url: "javascript:x" }] };
+    }) as never;
+    plans = [plan({ kind: "write", brief: "뜨개 앱이에요.", current: "", recommendation: "" })];
+    await ask("테스터 모집 글 써줘");
+    await vi.waitFor(() => expect(posts.at(-1)!.text).toContain("써 봐 주세요 &lt;3"));
+    expect(prompts[0]).toContain("뜨개 앱이에요.");
+    const answer = posts.at(-2)!.text;
+    expect(answer).not.toContain("<!channel>");
+    expect(answer).toContain("<https://example.com/r|규정>");
+    expect(answer).not.toContain("javascript");
+    expect(builds).toHaveLength(0);
+    expect(issues).toHaveLength(0);
+  });
+
+  it("조사가 실패하면 스레드에 알린다", async () => {
+    deps.claude.generate = (async () => { throw new Error("시간 초과"); }) as never;
+    plans = [plan({ kind: "write", brief: "뜨개 앱이에요." })];
+    await ask("마케팅 조사해줘");
+    await vi.waitFor(() => expect(posts.at(-1)!.text).toContain("시간 초과"));
   });
 
   it("질문이면 이슈·개발 없이 답만 한다", async () => {

@@ -7,6 +7,8 @@ import type { AppRecord, ProposalRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import { imagesPrompt, requestChange, settledBlocks, type ChangeArgs, type ClickedMessage } from "./change.js";
 import type { Deps } from "./context.js";
+import { todosPrompt } from "./todo.js";
+import { writeUp } from "./writing.js";
 
 /**
  * 새 기능·동작 변경은 바로 만들지 않는다: 코드를 읽기만 해서 현재 상황 → 추천안을 보여 주고,
@@ -16,8 +18,9 @@ import type { Deps } from "./context.js";
  */
 
 export const ChangePlanSchema = z.object({
-  kind: z.enum(["go", "propose", "answer"]).describe("go=확인 없이 바로 개발, propose=추천안을 보여 주고 확인받기, answer=고칠 일이 아닌 질문이라 답만 하기"),
+  kind: z.enum(["go", "propose", "answer", "write"]).describe("go=확인 없이 바로 개발, propose=추천안을 보여 주고 확인받기, answer=고칠 일이 아닌 질문이라 답만 하기, write=웹 조사나 밖에 올릴 글 초안"),
   reply: z.string().describe("kind=answer 면 질문에 대한 답 전체(필수). 아니면 사람의 추가 메시지에 대한 대화체 답 1~2줄 (질문이면 답, 고쳤으면 무엇을 바꿨는지). 첫 요청이거나 할 말이 없으면 빈 문자열"),
+  brief: z.string().default("").describe("kind=write 면 글을 쓸 사람에게 넘길 앱 정보(필수). 아니면 빈 문자열"),
   current: z.string().describe("지금 앱이 어떻게 되어 있는지. 코드에서 확인한 사실만, 비개발자가 읽는 말로 1~3줄. kind=go·answer 면 빈 문자열 가능"),
   recommendation: z.string().describe("추천하는 개선: 어느 화면에서 무엇이 어떻게 달라지는지 1~4줄. kind=go·answer 면 빈 문자열 가능"),
   notes: z.array(z.string()).describe("결정에 영향을 주는 점만 최대 3개 (새 앱 빌드 필요, DB 변경, 한계 등). 없으면 빈 배열"),
@@ -39,12 +42,20 @@ const PLAN_SYSTEM = `
 - go: 원래 되어야 하는 것이 안 되는 명확한 버그, 오타·문구·색·간격처럼 결과가 하나로 정해지는 작은 수정, 어떻게 만들지까지 사람이 구체적으로 정한 요청,
   이 스레드에서 이미 확정한 작업을 다시 하라는 말, 사람이 "바로 해", "진행해"라고 한 경우.
 - propose: 새 기능, 화면·동작·데이터가 달라지는 변경. "~ 기능이 없어", "~ 하면 좋겠어", "~ 불편해"처럼 문제만 말하고 방법은 정하지 않은 요청도 여기다.
+- write: 앱 코드를 고치는 일이 아니라 웹 조사나 앱 밖에 쓸 글을 달라는 요청. "마케팅 어떻게 해?", "테스터 모집 글 써줘", "비슷한 앱 조사해줘", "글 더 짧게"(이 스레드에서 만든 초안).
+  앱 안의 문구나 소개 페이지(레포의 web·site)를 바꾸는 것은 write 가 아니라 go 나 propose 다. 앱 안에 기능을 만들어 달라는 말도 write 가 아니다.
 - 고칠 일인지 애매하면 propose.
 
 answer 면 docs/ops.md(운영 상태·결정), SPEC.md, README.md, docs/plans, 관련 코드를 읽고 reply 에 답한다.
 - 답을 첫 문장에 쓴다. 짧은 한국어 존댓말(~해요)로, 보통 8줄 안에.
 - 확인한 사실만 쓰고, 문서에 적힌 상태는 적힌 날짜를 함께 말한다. 레포에서 알 수 없는 것(지금 서버 상태, 가입자 수, 스토어 심사 결과 등)은 모른다고 하고 어디서 볼 수 있는지 알려 준다.
 - 비밀값이 보여도 답에 옮기지 않는다.
+
+- "남은 일"을 물으면 docs/ops.md 와 [저장해 둔 나중에 할 일]을 함께 보고, 지금 할 것 / 기다리는 것 / 나중에 할 것으로 나눈다. 사람이 해야 하는 일은 따로 표시하고, 맨 앞에 지금 할 것 하나를 쓴다.
+
+write 면 글을 쓸 사람(레포와 Slack 을 못 본다)에게 넘길 앱 정보를 brief 에 쓴다: 누구를 위한 앱인지, 실제로 되는 기능, 출시 상태와 참여 링크, docs/ops.md 에 정해 둔 것.
+- 이 스레드의 앞 초안을 고쳐 달라는 말이면 slack_read_thread 로 읽어 그 초안 전체를 brief 에 옮긴다.
+- 사용자 이름·이메일·내부 주소·비밀값은 brief 에 쓰지 않는다. 이 글은 웹 검색에 쓰일 수 있다.
 
 propose 면 레포의 CLAUDE.md·SPEC.md·docs/plans 와 관련 코드를 읽고 쓴다.
 - current 는 코드로 확인한 사실만 쓴다. 확인하지 못한 것은 확인하지 못했다고 쓴다.
@@ -133,6 +144,7 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
     const tools = await deps.agentTools
       ?.grant({ repo: app.repo, channel, threadTs })
       .catch((err: unknown) => console.warn(`[propose] 읽기 도구 서버 실패: ${describeError(err).split("\n")[0]}`));
+    const todos = await todosPrompt(deps, app);
     let lastUpdate = Date.now();
     const run = await deps
       .runAgent({
@@ -142,7 +154,7 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
         runner: config.AGENT_RUNNER,
         claudeBin: config.CLAUDE_BIN,
         readOnly: { system: PLAN_SYSTEM, schema: jsonSchema() },
-        prompt: planningPrompt(app, args, prev, history) + (tools ? imagesPrompt(images) : ""),
+        prompt: planningPrompt(app, args, prev, history) + (tools ? imagesPrompt(images) : "") + todos,
         mcpServers: tools ? tools.servers : undefined,
         onProgress: (line) => {
           if (Date.now() - lastUpdate < 5000) return;
@@ -156,6 +168,7 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
     if (!parsed.success) throw new Error("추천안 형식이 맞지 않아요.");
     result = parsed.data;
     if (result.kind === "answer" && !result.reply.trim()) throw new Error("답이 비어 있어요.");
+    if (result.kind === "write" && !result.brief.trim()) throw new Error("글에 쓸 앱 정보가 비어 있어요.");
     if (result.kind === "propose" && !(result.current.trim() && result.recommendation.trim())) throw new Error("추천안 내용이 비어 있어요.");
   } catch (err) {
     // 확인 없이 개발로 넘어가지 않는다. 고치던 중이면 앞의 추천안을 되살린다
@@ -173,10 +186,16 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 
-  if (result.kind === "answer") {
+  if (result.kind === "answer" || result.kind === "write") {
     // 질문: 이슈·브랜치 없이 답만 한다 (docs/plans/0031). 추천안을 두고 물은 것이면 추천안은 그대로 다시 올린다
-    await notifier.update(channel, statusTs, "🔎 확인했어요.");
-    await notifier.post(channel, `<@${userId}> ${result.reply}`, { threadTs });
+    if (result.kind === "write") {
+      await notifier.update(channel, statusTs, "✍️ 웹에서 찾아보고 정리할게요. 몇 분 걸려요…");
+      // 몇 분 걸리므로 추천안 줄을 막지 않는다. 실패는 writeUp 이 스레드에 알린다
+      void writeUp(deps, app, { threadTs, userId, request: args.request, brief: result.brief }).catch((err: unknown) => console.error("[writing]", err));
+    } else {
+      await notifier.update(channel, statusTs, "🔎 확인했어요.");
+      await notifier.post(channel, `<@${userId}> ${result.reply}`, { threadTs });
+    }
     if (prev) {
       store.moveProposal(prev.id, "revising", "open");
       await postCard(deps, app, store.getProposal(prev.id)!);

@@ -136,12 +136,12 @@ export class ClaudeClient {
   }
 
   /** 스키마에 맞는 JSON 한 번 만들기 (디피 상세페이지 등). images 는 Claude 가 직접 본다 */
-  async generate<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[] = []): Promise<z.infer<T>> {
-    return this.structured(schema, system, prompt, images);
+  async generate<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[] = [], opts: { maxTurns?: number } = {}): Promise<z.infer<T>> {
+    return this.structured(schema, system, prompt, images, opts.maxTurns);
   }
 
-  private async structured<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[]): Promise<z.infer<T>> {
-    return this.client ? this.viaApi(this.client, schema, system, prompt, images) : this.viaCli(schema, system, prompt, images);
+  private async structured<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[], maxTurns?: number): Promise<z.infer<T>> {
+    return this.client ? this.viaApi(this.client, schema, system, prompt, images) : this.viaCli(schema, system, prompt, images, maxTurns);
   }
 
   private async viaApi<T extends z.ZodType>(
@@ -183,7 +183,7 @@ export class ClaudeClient {
    * 로컬 Claude Code(`claude -p --json-schema`)로 실행. 파일·셸 도구 없이 웹 검색만.
    * 이미지가 있으면 작업마다 만든 임시 폴더에 저장하고, 그 폴더만 읽는 Read 를 열어 Claude 가 직접 본다.
    */
-  private async viaCli<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[]): Promise<z.infer<T>> {
+  private async viaCli<T extends z.ZodType>(schema: T, system: string, prompt: string, images: ImageData[], maxTurns?: number): Promise<z.infer<T>> {
     const env = { ...process.env };
     delete env.ANTHROPIC_API_KEY;
     delete env.ANTHROPIC_AUTH_TOKEN;
@@ -195,7 +195,7 @@ export class ClaudeClient {
         await writeFile(p, img.data);
         paths.push(p);
       }
-      const args = structuredCliArgs(this.opts.model, schema, system, prompt, dir ? { dir, paths } : undefined);
+      const args = structuredCliArgs(this.opts.model, schema, system, prompt, dir ? { dir, paths } : undefined, maxTurns);
       const { stdout } = await exec(this.opts.claudeBin ?? "claude", args, { cwd: dir ?? tmpdir(), env });
       return parseStructuredCliOutput(stdout, schema);
     } finally {
@@ -221,6 +221,7 @@ export function structuredCliArgs(
   system: string,
   prompt: string,
   images?: { dir: string; paths: string[] },
+  maxTurns = 12,
 ): string[] {
   const fullPrompt = images
     ? `${prompt}\n\n${imageNote(images.paths.length)}\nRead 도구로 이 파일들을 먼저 열어 봐라:\n${images.paths.map((p) => `- ${p}`).join("\n")}`
@@ -242,7 +243,7 @@ export function structuredCliArgs(
     allowed.join(","),
     ...(images ? ["--add-dir", images.dir] : []),
     "--max-turns",
-    "12",
+    String(maxTurns),
     "--model",
     model,
     "--system-prompt",
