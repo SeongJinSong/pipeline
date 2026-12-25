@@ -17,6 +17,7 @@ import { offerIosBuildAfterMerge } from "./iosbuild.js";
 import { offerBackendDeploy } from "./backenddeploy.js";
 import { watchAppPreview } from "./apppreview.js";
 import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
+import { saveMockups, type Mockup } from "./mockup.js";
 import { announceLoopEnd, reviewEnabled, scheduleReview } from "./review.js";
 
 export interface ChangeArgs {
@@ -29,6 +30,8 @@ export interface ChangeArgs {
   reviewId?: number;
   /** 요청 메시지에 붙인 이미지(스크린샷). 에이전트가 slack_read_image 로 연다 */
   images?: SlackFileLike[];
+  /** 사람이 확정한 화면 시안. 에이전트가 보고 만든다 (docs/plans/0038) */
+  mockups?: Mockup[];
 }
 
 /**
@@ -163,6 +166,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
         (fromReview ? buildReviewFixPrompt(app, change, request, reviewRound) : buildPrompt(app, change, request, continuing)) +
         (followUp ? followUpPrompt(followUp, carried) : "") +
         (tools ? whereaboutsPrompt(channel, threadTs, change.issue_number) + imagesPrompt(args.images) : "") +
+        (await saveMockups(dir, args.mockups)) +
         planPrompt(plan),
       mcpServers: tools ? tools.servers : undefined,
       onProgress: (line) => {

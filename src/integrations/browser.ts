@@ -132,7 +132,7 @@ export class Screenshotter {
    * 봇이 만든 HTML(디피 상세페이지 초안 등)을 그림으로. 네트워크는 전부 막는다 (이미지는 data: 로 넣는다).
    * 한 번에 하나씩, 다 그리면 브라우저를 닫는다.
    */
-  renderHtml(html: string, o: { width: number; maxHeight?: number }): Promise<{ data: Buffer; height: number }> {
+  renderHtml(html: string, o: { width: number; maxHeight?: number; scale?: number }): Promise<{ data: Buffer; height: number }> {
     const run = this.chain.then(() => this.renderNow(html, o));
     this.chain = run.catch(() => undefined);
     return run;
@@ -154,12 +154,12 @@ export class Screenshotter {
     }
   }
 
-  private async renderNow(html: string, o: { width: number; maxHeight?: number }) {
+  private async renderNow(html: string, o: { width: number; maxHeight?: number; scale?: number }) {
     const browser = await this.open();
     try {
       const ctx = await browser.newContext({
         viewport: { width: o.width, height: 1000 },
-        deviceScaleFactor: 1,
+        deviceScaleFactor: o.scale ?? 1,
         isMobile: false,
         hasTouch: false,
         locale: "ko-KR",

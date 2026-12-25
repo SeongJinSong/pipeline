@@ -9,6 +9,7 @@ import { imagesPrompt, requestChange, settledBlocks, type ChangeArgs, type Click
 import type { Deps } from "./context.js";
 import { todosPrompt } from "./todo.js";
 import { writeUp } from "./writing.js";
+import { MockupSchema, mockupsPrompt, postMockups } from "./mockup.js";
 
 /**
  * 새 기능·동작 변경은 바로 만들지 않는다: 코드를 읽기만 해서 현재 상황 → 추천안을 보여 주고,
@@ -25,6 +26,7 @@ export const ChangePlanSchema = z.object({
   recommendation: z.string().describe("추천하는 개선: 어느 화면에서 무엇이 어떻게 달라지는지 1~4줄. kind=go·answer 면 빈 문자열 가능"),
   notes: z.array(z.string()).describe("결정에 영향을 주는 점만 최대 3개 (새 앱 빌드 필요, DB 변경, 한계 등). 없으면 빈 배열"),
   alternatives: z.array(z.string()).describe("고를 만한 다른 방법과 차이, 각각 한 줄, 최대 2개. 없으면 빈 배열"),
+  mockups: z.array(MockupSchema).default([]).describe("화면이 눈에 띄게 달라지는 propose 만: 바뀐 뒤 모습의 휴대폰 화면 시안 1~3개. 화면이 안 바뀌면 빈 배열"),
 });
 export type ChangePlan = z.infer<typeof ChangePlanSchema>;
 
@@ -61,6 +63,10 @@ propose 면 레포의 CLAUDE.md·SPEC.md·docs/plans 와 관련 코드를 읽고
 - current 는 코드로 확인한 사실만 쓴다. 확인하지 못한 것은 확인하지 못했다고 쓴다.
 - recommendation 은 하나만 고른다. 가장 작게 문제를 푸는 방법을 추천한다.
 - 사람이 나중에 알면 놀랄 만한 것(한 장씩만 됨, 줄인 사진이 저장됨, 새 앱 빌드가 필요함, DB 가 바뀜)은 notes 에 미리 쓴다.
+- 화면의 배치·구성·새 화면이 달라지면 mockups 에 바뀐 뒤 모습을 그린다. 서버 동작이나 글자 몇 개만 바뀌면 빈 배열로 둔다. 사람이 시안을 보여 달라고 하면 꼭 그린다.
+  · html 은 <body> 안에 들어갈 조각이다. 폭 390px 휴대폰 화면 하나를 <style> 과 HTML 로 그린다. 스크립트·외부 글꼴·외부 이미지는 쓸 수 없고, 사진 자리는 색 있는 네모로, 아이콘은 인라인 SVG 나 글자로 그린다.
+  · 먼저 그 화면의 코드와 색·글꼴 값을 읽어, 지금 앱의 색·간격·둥근 정도·문구를 그대로 쓴다. 바뀌지 않는 부분도 있어야 어디가 바뀌는지 보인다.
+  · 실제로 만들 것만 그린다. 만들 수 없는 것이나 추천에 없는 기능을 그리지 않는다. 내용은 그럴듯한 예시로, 실제 사용자 정보는 쓰지 않는다.
 - 읽는 사람은 개발자가 아닐 수 있다. 파일 이름·함수 이름 대신 화면과 동작으로, 짧은 한국어 존댓말(~해요)로 쓴다.
 
 Slack 링크나 "위의 내용"처럼 다른 글을 가리키면 mcp__pipeline__ 도구로 먼저 읽는다.
@@ -212,7 +218,7 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
     store.updateProposal(prev.id, { status: "approved", images_json: JSON.stringify(images) });
     await notifier.update(channel, statusTs, `✅ <@${userId}> 님이 확정했어요. 개발을 시작할게요.`);
     const base = agreedRequest(prev);
-    return { threadTs, userId, request: `${base}\n\n확정하며 덧붙인 말:\n${args.request}`, images };
+    return { threadTs, userId, request: `${base}\n\n확정하며 덧붙인 말:\n${args.request}`, images, mockups: parsePlan(prev).mockups };
   }
 
   const turns: ProposalTurn[] = [
@@ -231,13 +237,16 @@ async function plan(deps: Deps, app: AppRecord, args: ChangeArgs, prev?: Proposa
     saved = store.getProposal(saved.id)!;
   }
   await notifier.update(channel, statusTs, prev ? "🔎 추천안을 고쳤어요." : "🔎 현재 상황을 확인했어요.");
+  // 시안 그림을 먼저, 버튼이 있는 추천안을 그 아래에. 고칠 때 그대로면 다시 올리지 않는다 (docs/plans/0038)
+  const before = prev ? parsePlan(prev).mockups : [];
+  if (JSON.stringify(before) !== JSON.stringify(result.mockups)) await postMockups(deps, channel, threadTs, result.mockups);
   // 바뀐 글은 알림이 가지 않으므로 추천안은 새 글로 올린다
   await postCard(deps, app, saved, userId);
   return undefined;
 }
 
 async function postCard(deps: Deps, app: AppRecord, p: ProposalRecord, mention?: string): Promise<void> {
-  const parsed = JSON.parse(p.plan_json) as ChangePlan;
+  const parsed = parsePlan(p);
   const head = mention ? `<@${mention}> 개발 전에 확인해 주세요.` : "개발 전에 확인해 주세요.";
   const ts = await deps.notifier.post(app.slack_channel_id, `${head}\n${planText(parsed)}`, {
     threadTs: p.slack_thread_ts,
@@ -250,7 +259,7 @@ async function postCard(deps: Deps, app: AppRecord, p: ProposalRecord, mention?:
 async function clearButtons(deps: Deps, app: AppRecord, p: ProposalRecord, note: string, clicked?: ClickedMessage): Promise<void> {
   const ts = clicked?.ts ?? p.message_ts;
   if (!ts) return;
-  const parsed = JSON.parse(p.plan_json) as ChangePlan;
+  const parsed = parsePlan(p);
   await deps.notifier
     .update(app.slack_channel_id, ts, note, settledBlocks(proposalBlocks(p.id, parsed), note))
     .catch((err: unknown) => console.error("[propose]", err));
@@ -260,7 +269,7 @@ async function clearButtons(deps: Deps, app: AppRecord, p: ProposalRecord, note:
 async function approve(deps: Deps, app: AppRecord, p: ProposalRecord, userId: string, clicked?: ClickedMessage): Promise<ChangeArgs | undefined> {
   if (!deps.store.moveProposal(p.id, "open", "approved")) return undefined;
   await clearButtons(deps, app, p, `✅ <@${userId}> 님이 확정했어요. 개발을 시작할게요.`, clicked);
-  return { threadTs: p.slack_thread_ts, userId, request: agreedRequest(p), images: JSON.parse(p.images_json) as SlackFileLike[] };
+  return { threadTs: p.slack_thread_ts, userId, request: agreedRequest(p), images: JSON.parse(p.images_json) as SlackFileLike[], mockups: parsePlan(p).mockups };
 }
 
 async function stopProposal(deps: Deps, app: AppRecord, p: ProposalRecord, userId: string, clicked?: ClickedMessage): Promise<boolean> {
@@ -298,7 +307,7 @@ function stale(deps: Deps, id: number): string {
  * 현재 상황은 넣지 않는다 (개발하며 다시 읽고, 위험도 추정이 현재 상황의 낱말에 걸리지 않게).
  */
 export function agreedRequest(p: Pick<ProposalRecord, "request" | "plan_json" | "history_json">): string {
-  const parsed = JSON.parse(p.plan_json) as ChangePlan;
+  const parsed = parsePlan(p);
   const said = (JSON.parse(p.history_json) as ProposalTurn[]).filter((t) => t.role === "user").map((t) => `- ${t.text}`);
   return [
     p.request,
@@ -308,6 +317,12 @@ export function agreedRequest(p: Pick<ProposalRecord, "request" | "plan_json" | 
     parsed.recommendation,
     ...parsed.notes.map((n) => `- ${n}`),
   ].join("\n");
+}
+
+/** 저장해 둔 추천안. 시안이 생기기 전에 저장한 것에는 mockups 가 없다 */
+function parsePlan(p: Pick<ProposalRecord, "plan_json">): ChangePlan {
+  const plan = JSON.parse(p.plan_json) as ChangePlan;
+  return { ...plan, mockups: plan.mockups ?? [] };
 }
 
 function planText(p: ChangePlan): string {
@@ -329,8 +344,9 @@ function planningPrompt(app: AppRecord, args: ChangeArgs, prev: ProposalRecord |
   return [
     `앱 "${app.name}" (${app.repo}) 에 대한 Slack 요청:\n${prev.request}`,
     `지금까지의 대화 (마지막 "너"가 지금 추천안):\n${convo}`,
+    ...mockupsPrompt(parsePlan(prev).mockups),
     `사람의 새 메시지:\n${args.request}`,
-    "새 메시지를 반영해 추천안 전체를 다시 써라. 질문이면 reply 에서 답하고 추천안은 필요할 때만 바꾼다. 사람이 지금 추천안을 확정하고 만들라고 분명히 말했을 때만 go 다. 바꿔 달라는 말만 있으면 propose 다.",
+    "새 메시지를 반영해 추천안 전체를 다시 써라. 질문이면 reply 에서 답하고 추천안은 필요할 때만 바꾼다. 바꿀 것이 없는 시안은 html 을 그대로 다시 쓴다. 사람이 지금 추천안을 확정하고 만들라고 분명히 말했을 때만 go 다. 바꿔 달라는 말만 있으면 propose 다.",
   ].join("\n\n") + where;
 }
 

@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,7 @@ const plan = (over: Partial<ChangePlan> = {}): ChangePlan => ({
   recommendation: "크게 보기 화면에 [저장] 버튼을 넣을게요.",
   notes: ["새 앱 빌드가 필요해요."],
   alternatives: ["여러 장 한 번에 저장: 작업이 더 커요."],
+  mockups: [],
   ...over,
 });
 
@@ -153,6 +154,73 @@ describe("개발 전 추천안 확인", () => {
     plans = [plan({ kind: "write", brief: "뜨개 앱이에요." })];
     await ask("마케팅 조사해줘");
     await vi.waitFor(() => expect(posts.at(-1)!.text).toContain("시간 초과"));
+  });
+
+  describe("화면 시안", () => {
+    const album = { title: "앨범 · 크게 보기", html: "<style>.b{color:red}</style><button class=b>저장</button>" };
+    let uploads: Array<{ files: Array<{ title: string }>; posted: number }>;
+    let rendered: string[];
+    let renderFails: boolean;
+
+    beforeEach(() => {
+      uploads = [];
+      rendered = [];
+      renderFails = false;
+      deps.renderHtml = async (html) => {
+        if (renderFails) throw new Error("브라우저를 띄우지 못했어요");
+        rendered.push(html);
+        return { data: Buffer.from("jpg"), height: 800 };
+      };
+      deps.notifier.upload = async (_c, _t, files) => void uploads.push({ files, posted: posts.filter((p) => JSON.stringify(p.blocks ?? []).includes("proposal_go")).length });
+    });
+
+    it("버튼보다 먼저 올리고, 확정하면 개발 에이전트가 커밋되지 않는 파일로 받는다", async () => {
+      plans = [plan({ mockups: [album] })];
+      let seen = "";
+      const run = deps.runAgent;
+      deps.runAgent = async (o) => {
+        if (!o.readOnly) seen = await readFile(join(o.cwd, ".git/mockups/1.html"), "utf8");
+        return run(o);
+      };
+      await ask("앨범에 저장 버튼이 있으면 좋겠어");
+      expect(uploads).toMatchObject([{ files: [{ title: "앨범 · 크게 보기" }], posted: 0 }]);
+      expect(rendered[0]).toContain(album.html);
+      expect(card()).toBeTruthy();
+      await ask("진행해");
+      expect(seen).toContain(album.html);
+      expect(builds[0].prompt).toContain(".git/mockups/1.html: 앨범 · 크게 보기");
+      expect(issues[0]).not.toContain("<button");
+    });
+
+    it("고칠 때 앞의 시안을 넘기고, 그대로인 시안은 다시 올리지 않는다", async () => {
+      plans = [plan({ mockups: [album] }), plan({ reply: "네, 한 장씩이에요.", mockups: [album] }), plan({ mockups: [{ ...album, html: "<b>큰 버튼</b>" }] })];
+      await ask("저장 버튼이 있으면 좋겠어");
+      await ask("한 장씩 저장돼?");
+      expect(planCalls[1].prompt).toContain(album.html);
+      expect(uploads).toHaveLength(1);
+      await ask("버튼을 더 크게");
+      expect(uploads).toHaveLength(2);
+    });
+
+    it("그림을 못 만들어도 추천안과 버튼은 올라간다", async () => {
+      renderFails = true;
+      plans = [plan({ mockups: [album] })];
+      await ask("저장 버튼이 있으면 좋겠어");
+      expect(uploads).toHaveLength(0);
+      expect(posts.some((p) => p.text.includes("시안 그림을 올리지 못했어요"))).toBe(true);
+      expect(card()).toBeTruthy();
+    });
+
+    it("시안이 생기기 전에 저장한 추천안도 확정할 수 있다", async () => {
+      plans = [plan()];
+      await ask("저장 버튼이 있으면 좋겠어");
+      const p = deps.store.getOpenProposal(app.id, "T1")!;
+      const { mockups: _none, ...old } = JSON.parse(p.plan_json);
+      deps.store.updateProposal(p.id, { plan_json: JSON.stringify(old) });
+      await ask("진행해");
+      expect(builds).toHaveLength(1);
+      expect(builds[0].prompt).not.toContain("확정한 화면 시안");
+    });
   });
 
   it("질문이면 이슈·개발 없이 답만 한다", async () => {
