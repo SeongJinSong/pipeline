@@ -37,3 +37,8 @@ CloudFront 종량제는 한 달에 전송 1TB 와 요청 1,000만 건까지 무�
 pipeline-bot 에 `deploy/log-watch` 의 `package.json` 과 `.js` 5개를 복사하고, `.env` 에 `CDN_DISTRIBUTIONS=<배포 ID>` 를 넣는다. `cdn-watch.js --once` 로 값이 읽히는지 보고 `log-watch` 를 재시작한다.
 
 되돌리기: `CDN_DISTRIBUTIONS` 를 비우고 재시작한다. 코드까지 되돌리려면 이전 파일을 다시 복사한다.
+
+## 결과 (2026-12-25)
+- 머지 전에 44b5217 을 pipeline-bot 에 반영했다(Evan 요청). 17:02 KST 에 log-watch 를 재시작했고 오류가 없다. 메모리는 약 29MB.
+- 서버에서 `--once` 로 읽은 값: 전송 0.003GB, 요청 8건. RDS 감시도 그대로 읽힌다.
+- 새 알림과 요약 줄이 Slack 에 실제로 도착하는 것은 확인하지 못했다.
