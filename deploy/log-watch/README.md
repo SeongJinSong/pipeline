@@ -1,6 +1,6 @@
 # log-watch
 
-Caddy 접속 로그(JSON)와 서버 상태(SSH·서비스·디스크·메모리·스왑)를 보고 Slack 웹훅으로 알려요. Node 가 없거나 메모리가 작은 서버는 [host-check](../host-check/README.md) 를 써요. Node 내장 기능만 쓰고 의존성은 없어요.
+Caddy 접속 로그(JSON)와 서버 상태(SSH·서비스·디스크·메모리·스왑·CPU), RDS 의 CPU·메모리를 보고 Slack 웹훅으로 알려요. Node 가 없거나 메모리가 작은 서버는 [host-check](../host-check/README.md) 를 써요. Node 내장 기능만 쓰고 의존성은 없어요.
 
 ## 알림 규칙
 
@@ -22,10 +22,26 @@ Caddy 접속 로그(JSON)와 서버 상태(SSH·서비스·디스크·메모리�
 | 서비스 | `WATCH_UNITS` 의 시스템 유닛이 멈추거나, 저절로 재시작되거나, 복구되면 알림 |
 | 디스크 / 메모리 | 사용률 85% 이상 / 남은 메모리 10% 이하가 될 때와 회복될 때 |
 | 스왑 | 사용률 50% 이상(`SWAP_ALERT_PCT`)이 될 때와 내려올 때. 스왑이 없는 서버는 건너뛰어요 |
+| CPU | 최근 10분(`CPU_ALERT_MINUTES`) 평균이 45% 이상(`CPU_ALERT_PCT`)이 될 때와 35% 아래로 내려올 때 |
+
+CPU 와 남은 메모리의 하루 평균·최고(최저)는 매일 9시 일일 요약에 한 줄로 들어가요.
 
 - AWS Session Manager 로 SSH 하면 IP 가 모두 127.0.0.1 로 남아요. 접속한 곳을 구분할 수 없고, 6시간 안의 다른 접속은 알리지 않아요.
 - 다른 사용자의 user 유닛은 보이지 않아요. 그런 서비스는 host-check 로 봐요.
 - 끄려면 `.env` 에 `HOST_WATCH=0` 을 넣어요.
+
+## RDS 알림 (rds-watch.js)
+
+`.env` 의 `RDS_INSTANCE` 에 DB 인스턴스 이름을 넣으면 켜져요. 5분마다 CloudWatch 지표를 읽고 DB 에는 접속하지 않아요.
+
+| 대상 | 동작 |
+|---|---|
+| CPU | 최근 10분 평균이 45% 이상(`RDS_CPU_ALERT_PCT`)이 될 때와 35% 아래로 내려올 때 |
+| 남은 메모리 | 최근 10분 평균이 70MB 이하(`RDS_MEM_ALERT_MB`)가 될 때와 기준의 1.2배로 회복될 때 |
+| 지표 끊김 | 15분째 못 읽으면(DB 멈춤, 권한 없음) 한 번, 다시 읽으면 한 번 |
+
+- 서버 IAM 역할에 `cloudwatch:GetMetricData` 가 필요해요(SeongJinSong/mujuhoney-terraform, 스택 `prod/pipeline-bot`).
+- 확인: `sudo -u logwatch env RDS_INSTANCE=<이름> node /srv/log-watch/rds-watch.js --once`
 
 ## 설치
 
@@ -34,7 +50,7 @@ sudo useradd --system --no-create-home --shell /sbin/nologin --user-group logwat
 sudo usermod -aG systemd-journal,caddy logwatch   # 시스템 로그 전체를 읽을 수 있게 돼요. Caddy 가 없으면 caddy 는 빼요
 sudo install -d -o caddy -g caddy -m 0750 /var/log/caddy
 sudo install -d -o root -g logwatch -m 0750 /srv/log-watch
-sudo install -o root -g logwatch -m 0640 log-watch.js host-watch.js /srv/log-watch/
+sudo install -o root -g logwatch -m 0640 package.json log-watch.js host-watch.js usage.js rds-watch.js /srv/log-watch/
 sudo install -o root -g logwatch -m 0640 env.example /srv/log-watch/.env   # 처음 한 번만. 이미 있으면 덮어써져요
 sudo install -o root -g root -m 0644 log-watch.service /etc/systemd/system/
 sudo install -D -o root -g root -m 0644 caddy-group.conf /etc/systemd/system/log-watch.service.d/caddy.conf   # Caddy 가 있는 서버만
@@ -43,7 +59,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now log-watch
 
 - 웹훅 주소는 서버의 `/srv/log-watch/.env` 에만 넣고 `sudo systemctl restart log-watch` 해요. 비어 있으면 알림을 journald 에만 남겨요.
 - 테스트 메시지: `sudo -u logwatch node /srv/log-watch/log-watch.js --test`
-- `update.sh` 는 log-watch 를 갱신하지 않아요. 코드를 고치면 `log-watch.js`·`host-watch.js` 를 다시 복사하고 재시작해요.
+- `update.sh` 는 log-watch 를 갱신하지 않아요. 코드를 고치면 위 `package.json` 과 `.js` 파일 4개를 다시 복사하고 재시작해요.
 
 ## Caddy 접속 로그 켜기
 

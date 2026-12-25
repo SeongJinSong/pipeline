@@ -71,6 +71,7 @@ function safeIp(ip) {
 // ---------- 상태 (일일 집계, 재시작해도 유지) ----------
 let startupScanDone = false;
 let host = null;
+let rds = null;
 let state = { since: Date.now(), lastDailySent: null, counts: {} };
 // counts[app] = { '404': { paths: {p: n}, ips: {ip: n}, total }, '400': {...} }
 
@@ -261,7 +262,7 @@ function maybeSendDaily() {
   const today = kstDateKey(now);
   if (now.getUTCHours() >= CFG.dailyHourKst && state.lastDailySent !== today) {
     const since = state.since ? new Date(state.since + 9 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ') : '?';
-    slack(buildDailySummary(state.counts, `${since} ~ ${today.slice(5)} ${CFG.dailyHourKst}:00 KST`, host ? host.takeDaily(CFG.topN) : ''));
+    slack(buildDailySummary(state.counts, `${since} ~ ${today.slice(5)} ${CFG.dailyHourKst}:00 KST`, (host ? host.takeDaily(CFG.topN) : '') + (rds ? rds.takeDaily() : '')));
     state.counts = {};
     state.since = Date.now();
     state.lastDailySent = today;
@@ -337,6 +338,7 @@ function main() {
   if (!CFG.webhook && !CFG.dryRun) log('SLACK_WEBHOOK_URL 이 없어서 알림을 로그로만 남겨요.');
   loadState();
   if (CFG.hostWatch) host = require('./host-watch').start({ slack, server: CFG.server });
+  rds = require('./rds-watch').start({ slack }); // RDS_INSTANCE 가 있을 때만
   scanDir();
   startupScanDone = true;
   setInterval(tick, CFG.pollMs);
