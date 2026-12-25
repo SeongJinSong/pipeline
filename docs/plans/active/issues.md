@@ -33,7 +33,6 @@ date: 2026-11-28
 | #35 | 앱 백엔드를 기존 EC2(pipeline-bot) + shared-postgres 에 올리기 | infra | 🔴 | 0008 PR #36, 서버 준비는 사람 |
 | #39 | 파피가 Slack 에 붙인 이미지(스크린샷)를 읽기 | bot | 🟡 | 0010 PR, 병합 후 update.sh |
 | #45 | 디피: 스토리로 스마트스토어 상세페이지 초안 만들기 (①) | bot | 🟡 | 0013 PR, 병합 후 디피 토큰 2개 .env + update.sh |
-| #106 | 서버 CPU, RDS CPU·메모리를 Slack 으로 알리기 | infra | 🔴 | 0036 PR, 권한 apply 후 서버 반영은 사람 |
 | #64 | Slack 글 형식(굵게) 맞추기, 앱 빌드 대상 iOS·Android 고르기 | bot | 🟡 | 0018 PR |
 | #76 | 새 앱·출시 준비에 출시 필수 기능(탈퇴·약관·애플 로그인) 기본 넣기 | bot | 🟡 | 0023 PR, 병합 후 LEGAL_* .env + update.sh |
 | #72 | 휴대폰 앱 출시 준비(iOS·안드로이드)를 Slack 에서 | bot | 🔴 | 0022 PR, 병합 후 EXPO_TOKEN·구글 키 .env + update.sh |
