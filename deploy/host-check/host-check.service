@@ -1,5 +1,5 @@
 [Unit]
-Description=host-check (서비스·디스크·메모리·스왑 -> Slack 알림)
+Description=host-check (서비스·디스크·메모리·스왑·CPU -> Slack 알림)
 After=network-online.target
 Wants=network-online.target
 

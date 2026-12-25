@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""서버 상태 점검: 서비스 멈춤·재시작, 디스크, 메모리, 스왑을 Slack 으로 알린다.
+"""서버 상태 점검: 서비스 멈춤·재시작, 디스크, 메모리, 스왑, CPU 를 Slack 으로 알린다.
 
 systemd 타이머가 1분마다 한 번 실행한다(상주 메모리 없음). 표준 라이브러리만 쓴다.
 다른 사용자의 user 유닛은 systemctl 로 볼 수 없어서 누구나 읽을 수 있는 cgroup 파일로 본다.
@@ -76,6 +76,24 @@ def mem_pcts(path="/proc/meminfo"):
     return m["MemAvailable"] / m["MemTotal"] * 100, swap
 
 
+def cpu_ticks(path="/proc/stat"):
+    """부팅 후 누적 [바쁜 tick, 전체 tick]."""
+    with open(path) as f:
+        t = [int(v) for v in f.readline().split()[1:9]]  # user nice system idle iowait irq softirq steal
+    return [sum(t) - t[3] - t[4], sum(t)]
+
+
+def cpu_pct(samples, now, minutes):
+    """실행마다 표본을 하나씩 모은다. (최근 minutes 번 실행의 평균 % 또는 아직 모자라면 None, 다음 표본)."""
+    if samples and now[1] <= samples[-1][1]:  # 재부팅
+        samples = []
+    samples = (samples + [now])[-(minutes + 1):]
+    if len(samples) <= minutes:
+        return None, samples
+    old = samples[0]
+    return (now[0] - old[0]) / (now[1] - old[1]) * 100, samples
+
+
 def send(webhook, text):
     if not webhook:
         print("[dry-run]", text)
@@ -106,11 +124,18 @@ def main():
     swap_bad = swap is not None and swap >= float(env("SWAP_ALERT_PCT") or 50)
     if swap is not None:
         msgs += check_level(swap_bad, prev.get("swap", False), f":warning: 스왑 사용률 {swap:.0f}%. 메모리가 새는 서비스가 있는지 확인해 보세요.", f":white_check_mark: 스왑 사용률이 {swap:.0f}%로 내려왔어요.")
+    minutes, cpu_limit = int(env("CPU_ALERT_MINUTES") or 10), float(env("CPU_ALERT_PCT") or 45)
+    cpu, samples = cpu_pct(prev.get("cpu_samples", []), cpu_ticks(), minutes)
+    cpu_was = prev.get("cpu", False)
+    cpu_bad = cpu_was
+    if cpu is not None:
+        cpu_bad = cpu >= (cpu_limit - 10 if cpu_was else cpu_limit)  # 10%p 내려와야 풀린다 (기준 근처 반복 알림 방지)
+        msgs += check_level(cpu_bad, cpu_was, f":fire: CPU 가 최근 {minutes}분 평균 {cpu:.0f}%예요. 오래 도는 작업이 있는지 확인해 보세요.", f":white_check_mark: CPU 가 {cpu:.0f}%로 내려왔어요.")
     if msgs:
         send(webhook, f"*[{server}]*\n" + "\n".join(msgs))
     # 전송에 실패하면 예외로 끝나 상태를 저장하지 않는다 → 다음 실행이 다시 알린다
     with open(path + ".tmp", "w") as f:
-        json.dump({"units": units, "disk": disk_bad, "mem": mem_bad, "swap": swap_bad}, f)
+        json.dump({"units": units, "disk": disk_bad, "mem": mem_bad, "swap": swap_bad, "cpu": cpu_bad, "cpu_samples": samples}, f)
     os.replace(path + ".tmp", path)
 
 

@@ -152,7 +152,7 @@ aws secretsmanager get-secret-value --secret-id <shared-postgres 관리자 시�
 
 ## 접속 로그 보안 알림 (log-watch)
 
-Caddy 접속 로그와 서버 상태를 Slack 으로 알려요. 설치·규칙·끄는 법은 [log-watch/README.md](log-watch/README.md), Node 가 없는 작은 서버용은 [host-check/README.md](host-check/README.md), 결정은 docs/plans/0014.
+Caddy 접속 로그, 서버 상태, RDS 의 CPU·메모리를 Slack 으로 알려요. 설치·규칙·끄는 법은 [log-watch/README.md](log-watch/README.md), Node 가 없는 작은 서버용은 [host-check/README.md](host-check/README.md), 결정은 docs/plans/0014, 0036.
 
 ## 앱 백엔드 지우기 (사람이, 데이터가 지워져요)
 

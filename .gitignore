@@ -5,3 +5,4 @@ data/
 workspaces/
 *.tfstate*
 .terraform/
+__pycache__/
