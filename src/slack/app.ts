@@ -9,6 +9,7 @@ import { isReviewSwapRequest, offerReviewSwap, runReviewSwap } from "../flows/re
 import { isRevertRequest, revertLast } from "../flows/revert.js";
 import { isPlayUploadRequest, uploadToClosedTest } from "../flows/playtest.js";
 import { parseSettingRequest, runSetting } from "../flows/appsettings.js";
+import { handleTodo, parseTodo } from "../flows/todo.js";
 import { inviteTester, isTesterRequest } from "../flows/testers.js";
 import { describeError } from "../util/errors.js";
 import { isStatsRequest, parseLogRequest, showLogs, showStats } from "../flows/appstatus.js";
@@ -378,6 +379,13 @@ export function createSlackApp(
     const target = deps.store.getAppByChannel(event.channel);
     if (target) {
       if (!text && !images.length) return;
+      // "할 일: …", "할 일 보여줘", "할 일 12번 끝" (docs/plans/0039)
+      const todo = images.length ? null : parseTodo(text);
+      if (todo) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void handleTodo(full, target, { threadTs, userId: user, command: todo }).catch(fail("todo"));
+        return;
+      }
       // "지금까지 한 거 내줘": 묶어서 낼 목록. 버튼은 관리자에게만 (docs/plans/0040)
       if (!images.length && isBundleRequest(text)) {
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);

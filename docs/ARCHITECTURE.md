@@ -19,6 +19,9 @@ Slack (mujuhoney)
   ├─ src/slack/app.ts        /newapp, /apps, @멘션, 배포·닫기 버튼, 권한 확인
   ├─ src/flows/launch.ts     아이디어 → 스펙 → 레포 → 채널 → Vercel → AWS 설정 → 첫 MVP
   ├─ src/flows/propose.ts    앱 채널 요청의 입구: 바로 할지 판단, 읽기 전용 에이전트로 현황·추천안 → [이대로 개발] → change.ts (0029). 고칠 일이 아닌 질문은 이슈 없이 답만 (0031)
+  ├─ src/flows/todo.ts       "할 일: …" → 앱 레포 `todo` 라벨 이슈로 저장·목록·끝 (0039)
+  ├─ src/flows/writing.ts    조사·글 초안: propose 가 앱 정보를 모으고, 웹 검색만 되는 실행이 쓴다 (0039)
+  ├─ src/flows/mockup.ts     추천안의 화면 시안(HTML 조각) → 휴대폰 크기 그림 → 스레드. 확정하면 개발 에이전트에게 파일로 (0038)
   ├─ src/flows/change.ts     요구사항 → 브랜치 → 에이전트 → PR → 프리뷰 → 승인/머지
   ├─ src/integrations/toolserver.ts + agenttools.ts  에이전트용 읽기 전용 도구 서버 (Slack 글·이미지, 이 레포 이슈, 127.0.0.1 MCP, 작업마다 비밀값)
   ├─ src/integrations/browser.ts                     헤드리스 Chromium 스크린샷 도구 (휴대폰 폭, 찍은 화면은 스레드에 올림, 0011)
