@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { AppRecord } from "../store.js";
 import type { Deps } from "./context.js";
-import { backendPort, deployEc2Backend } from "./appbackend.js";
+import { BACKEND_DEPLOYED, backendPort, deployEc2Backend } from "./appbackend.js";
 import { backendDeployBlocks } from "../slack/blocks.js";
 import { describeError } from "../util/errors.js";
 
@@ -116,6 +116,7 @@ export async function runBackendDeploy(deps: Deps, id: string, userId: string): 
       await mkdir(dir, { recursive: true });
       await deps.github.clone(app.repo, dir);
       const note = await deployEc2Backend(deps.config, app, dir);
+      if (note?.startsWith(BACKEND_DEPLOYED)) deps.store.updateApp(app.id, { deployed_sha: await deps.github.headSha(dir) });
       await deps.notifier.post(app.slack_channel_id, note ?? "⚠️ main 에 `backend/package.json` 이 없어서 올릴 게 없어요.", { threadTs: p.threadTs });
     } catch (err) {
       console.error(err);

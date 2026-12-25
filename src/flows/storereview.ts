@@ -6,6 +6,7 @@ import type { AppRecord, StoreReviewRecord } from "../store.js";
 import { describeError } from "../util/errors.js";
 import type { Deps } from "./context.js";
 import { flushPendingUpdate } from "./appupdate.js";
+import { offerNewBuild } from "./reviewswap.js";
 import { checkStore } from "./store.js";
 import { pollTesterInvites } from "./testers.js";
 import { keysClient, syncBlocker, type Clicked } from "./storesync.js";
@@ -37,10 +38,10 @@ const SUBMISSION_REUSABLE = new Set(["READY_FOR_REVIEW", "UNRESOLVED_ISSUES"]);
 /** 지켜볼 버전 상태 (심사 상태 명령으로 지켜보기 시작할 때) */
 const WATCHABLE = new Set([...IN_REVIEW, "PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE", "PROCESSING_FOR_DISTRIBUTION"]);
 
-const versionState = (r: AscResource | undefined) => String(r?.attributes?.appVersionState ?? r?.attributes?.appStoreState ?? "");
+export const versionState = (r: AscResource | undefined) => String(r?.attributes?.appVersionState ?? r?.attributes?.appStoreState ?? "");
 const attr = (r: AscResource | undefined, k: string) => r?.attributes?.[k];
 const one = (d: AscResource | AscResource[] | null | undefined) => (Array.isArray(d) ? d[0] : (d ?? undefined));
-const ascError = (err: unknown) => (err instanceof AscError ? err.message.replace(/^App Store Connect /, "") : describeError(err).split("\n")[0]);
+export const ascError = (err: unknown) => (err instanceof AscError ? err.message.replace(/^App Store Connect /, "") : describeError(err).split("\n")[0]);
 export const ascAppLink = (ascAppId: string) => `https://appstoreconnect.apple.com/apps/${ascAppId}/distribution`;
 
 export interface CheckLine {
@@ -123,7 +124,7 @@ export async function listSubmissions(c: AscClient, ascAppId: string): Promise<A
   return c.list(`/v1/reviewSubmissions?filter[app]=${encodeURIComponent(ascAppId)}&filter[platform]=IOS&limit=20`, 1);
 }
 
-async function listVersions(c: AscClient, ascAppId: string): Promise<AscResource[]> {
+export async function listVersions(c: AscClient, ascAppId: string): Promise<AscResource[]> {
   return c.list(`/v1/apps/${encodeURIComponent(ascAppId)}/appStoreVersions?filter[platform]=IOS&limit=10`, 1);
 }
 
@@ -286,20 +287,9 @@ export async function offerReviewSubmit(deps: Deps, app: AppRecord, threadTs: st
   }
 }
 
-/**
- * [심사 제출] (관리자, 확인 창): App Store Connect 만 다시 검사 → reviewSubmission 만들기(또는 이어 쓰기) → 버전 넣기 → submitted.
- * 중간에 실패하면 새로 만든 제출은 취소를 시도한다 (안 보낸 제출이 남아 한도를 차지하지 않게).
- */
-export async function runReviewSubmit(deps: Deps, value: string, userId: string, at: Clicked): Promise<void> {
-  const { app, ascAppId, versionId } = parseValue(deps, value);
-  const c = await keysClient(deps, ascAppId);
-  const pre = await ascPreflight(c, ascAppId);
-  const blocks = pre.lines.filter((l) => l.level === "block");
-  if (blocks.length) throw new Error(`지금은 제출할 수 없어요.\n${checkText(blocks)}`);
-  if (pre.version?.id !== versionId) throw new Error("검사한 뒤 버전이 바뀌었어요. `@파피 심사 제출해줘` 를 다시 해 주세요.");
-  await deps.notifier.update(app.slack_channel_id, at.ts, "심사 제출", settledNote(`⏳ <@${userId}> 님이 버전 ${pre.version.string} (빌드 ${pre.buildNumber}) 심사 제출을 시작했어요.`));
-
-  let submissionId = pre.reuse?.id;
+/** 제출 만들기(또는 이어 쓰기) → 버전 넣기 → 보내기. 실패하면 새로 만든 제출을 취소하고 이유를 담아 던진다 */
+export async function sendSubmission(c: AscClient, ascAppId: string, versionId: string, reuseId?: string): Promise<string> {
+  let submissionId = reuseId;
   let created = false;
   try {
     if (!submissionId) {
@@ -323,6 +313,7 @@ export async function runReviewSubmit(deps: Deps, value: string, userId: string,
       });
     }
     await c.patch(`/v1/reviewSubmissions/${submissionId}`, { data: { type: "reviewSubmissions", id: submissionId, attributes: { submitted: true } } });
+    return submissionId;
   } catch (err) {
     let cleanup = "";
     if (created && submissionId) {
@@ -331,14 +322,34 @@ export async function runReviewSubmit(deps: Deps, value: string, userId: string,
         .then(() => " 만든 제출은 취소했어요.")
         .catch(() => ` 만든 제출(${submissionId})이 '제출 준비됨' 으로 남았을 수 있어요. 다음 제출 때 이어 쓰거나 App Store Connect 에서 지워 주세요.`);
     }
-    const text = `⚠️ 심사 제출이 안 됐어요: ${ascError(err)}.${cleanup}`;
-    await deps.notifier.post(app.slack_channel_id, text, { threadTs: at.threadTs });
+    throw new Error(`${ascError(err)}.${cleanup}`);
+  }
+}
+
+/**
+ * [심사 제출] (관리자, 확인 창): App Store Connect 만 다시 검사 → reviewSubmission 만들기(또는 이어 쓰기) → 버전 넣기 → submitted.
+ * 중간에 실패하면 새로 만든 제출은 취소를 시도한다 (안 보낸 제출이 남아 한도를 차지하지 않게).
+ */
+export async function runReviewSubmit(deps: Deps, value: string, userId: string, at: Clicked): Promise<void> {
+  const { app, ascAppId, versionId } = parseValue(deps, value);
+  const c = await keysClient(deps, ascAppId);
+  const pre = await ascPreflight(c, ascAppId);
+  const blocks = pre.lines.filter((l) => l.level === "block");
+  if (blocks.length) throw new Error(`지금은 제출할 수 없어요.\n${checkText(blocks)}`);
+  if (pre.version?.id !== versionId) throw new Error("검사한 뒤 버전이 바뀌었어요. `@파피 심사 제출해줘` 를 다시 해 주세요.");
+  await deps.notifier.update(app.slack_channel_id, at.ts, "심사 제출", settledNote(`⏳ <@${userId}> 님이 버전 ${pre.version.string} (빌드 ${pre.buildNumber}) 심사 제출을 시작했어요.`));
+
+  let submissionId: string;
+  try {
+    submissionId = await sendSubmission(c, ascAppId, versionId, pre.reuse?.id);
+  } catch (err) {
+    await deps.notifier.post(app.slack_channel_id, `⚠️ 심사 제출이 안 됐어요: ${(err as Error).message}`, { threadTs: at.threadTs });
     return;
   }
   const rec = deps.store.watchStoreReview({
     app_id: app.id,
     asc_app_id: ascAppId,
-    submission_id: submissionId!,
+    submission_id: submissionId,
     version_id: versionId,
     version_string: pre.version.string,
     channel_id: app.slack_channel_id,
@@ -474,6 +485,8 @@ export async function pollStoreReviews(deps: Deps): Promise<void> {
       let c = clients.get(rec.asc_app_id);
       if (!c) clients.set(rec.asc_app_id, (c = await keysClient(deps, rec.asc_app_id)));
       const { ver, sub } = await readState(c, rec);
+      // 심사 대기 중에 더 새 빌드가 올라왔으면 바꿀지 한 번 묻는다 (docs/plans/0040)
+      if (ver === "WAITING_FOR_REVIEW") await offerNewBuild(deps, c, rec).catch((err: unknown) => console.error(`[review-swap] ${describeError(err).split("\n")[0]}`));
       const key = `${sub}/${ver}`;
       if (key === rec.last_state) continue;
       const news = reviewNews(rec, ver, sub);

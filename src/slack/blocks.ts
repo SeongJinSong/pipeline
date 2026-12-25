@@ -27,6 +27,8 @@ export const ACTION_STORE_BUILD = "store_build_pick";
 export const ACTION_REVIEW_SUBMIT = "store_review_submit";
 export const ACTION_REVIEW_CANCEL = "store_review_cancel";
 export const ACTION_REVIEW_RELEASE = "store_review_release";
+export const ACTION_REVIEW_SWAP = "store_review_swap";
+export const ACTION_BUNDLE_GO = "bundle_go";
 export const ACTION_BACKEND_DEPLOY = "backend_deploy_run";
 export const ACTION_BACKEND_DEPLOY_CANCEL = "backend_deploy_cancel";
 
@@ -677,4 +679,40 @@ export function backendDeployBlocks(id: string, info: { repo: string; slug: stri
       ],
     },
   ];
+}
+
+/** 묶어 내기 목록과 [이대로 내기] (docs/plans/0040). value 가 없으면 목록만 */
+export function bundleBlocks(parts: string[], value?: string): unknown[] {
+  const button = {
+    type: "actions",
+    elements: [
+      {
+        type: "button",
+        action_id: ACTION_BUNDLE_GO,
+        style: "primary",
+        text: { type: "plain_text", text: "이대로 내기" },
+        value,
+        confirm: confirmDialog("이대로 낼까요?", "목록의 PR 을 머지하고 서버와 앱까지 내보내요. ⚠️ 표시한 변경도 함께 확인한 것으로 봐요.", "내기"),
+      },
+    ],
+  };
+  return [...parts.slice(0, 40).map(section), ...(value ? [button] : [])];
+}
+
+/** 심사 대기 중인 빌드를 새 빌드로 (docs/plans/0040) */
+export function reviewSwapBlocks(parts: string[], value?: string): unknown[] {
+  const button = {
+    type: "actions",
+    elements: [
+      {
+        type: "button",
+        action_id: ACTION_REVIEW_SWAP,
+        style: "primary",
+        text: { type: "plain_text", text: "이 빌드로 심사 바꾸기" },
+        value,
+        confirm: confirmDialog("심사 중인 빌드를 바꿀까요?", "지금 제출을 취소하고 새 빌드로 다시 제출해요. 심사 대기 순서는 처음부터예요.", "바꾸기"),
+      },
+    ],
+  };
+  return [...parts.slice(0, 40).map(section), ...(value ? [button] : [])];
 }

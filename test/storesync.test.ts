@@ -221,7 +221,8 @@ describe("App Store Connect 반영", () => {
       "GET /v1/appScreenshotSets/SET/appScreenshots": { data: [{ type: "appScreenshots", id: "S0", attributes: { sourceFileChecksum: "old" } }] },
       "POST /v1/appScreenshots": () => ({ json: { data: { type: "appScreenshots", id: `N${++n}`, attributes: { uploadOperations: [] } } } }),
     });
-    await syncStore(new AscClient(KEY, fetchImpl), { ascAppId: "123", info: INFO, appVersion: "1.0.0", dir, check });
+    await syncStore(new AscClient(KEY, fetchImpl), { ascAppId: "123", info: INFO, appVersion: "1.0.0", dir, check, keepRelease: true });
+    expect(calls.filter((c) => c.method === "PATCH" && c.path.startsWith("/v1/appStoreVersions/")).map((c) => JSON.stringify(c.body)).join()).not.toContain("releaseType");
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/v1/appScreenshots/S0"]);
     expect(calls.find((c) => c.path === "/v1/appScreenshotSets/SET/relationships/appScreenshots")?.body).toEqual({ data: [{ type: "appScreenshots", id: "N1" }, { type: "appScreenshots", id: "N2" }] });
   });

@@ -17,6 +17,7 @@ import {
   runReviewRelease,
   runReviewSubmit,
 } from "../src/flows/storereview.js";
+import { offerReviewSwap, runReviewSwap } from "../src/flows/reviewswap.js";
 import { isStoreSubmitRequest } from "../src/flows/store.js";
 import { AscClient } from "../src/integrations/appstoreconnect.js";
 import { Store } from "../src/store.js";
@@ -342,5 +343,107 @@ describe("상태 확인과 알림", () => {
     expect(reviewNews(r, "IN_REVIEW", "IN_REVIEW")).toMatchObject({ cancel: true, done: false });
     expect(reviewNews(r, "READY_FOR_DISTRIBUTION", "COMPLETE")).toMatchObject({ done: true });
     expect(reviewNews(r, "DEVELOPER_REJECTED", "COMPLETE").text).toContain("취소");
+  });
+});
+
+describe("심사 빌드 바꾸기 (0040)", () => {
+  /** 빌드 8 로 심사 대기 중, 빌드 9 가 새로 올라온 앱. 취소·교체·제출에 따라 상태가 바뀐다 */
+  function waiting(over: Record<string, Route | object> = {}, start = "WAITING_FOR_REVIEW") {
+    const st = { ver: start, sub: start, build: "8", shots: "COMPLETE" };
+    const build = (n: string) => ({ type: "builds", id: `B${n}`, attributes: { version: n, processingState: "VALID", expired: false, uploadedDate: "2026-12-26T01:00:00Z", usesNonExemptEncryption: false }, relationships: { preReleaseVersion: { data: { type: "preReleaseVersions", id: "P" } } } });
+    const asc = fakeAsc({
+      "GET /v1/apps/123": { data: { type: "apps", id: "123" } },
+      "GET /v1/apps/123/appStoreVersions": () => ({ json: { data: [ver("VER", st.ver)] } }),
+      "GET /v1/appStoreVersions/VER": () => ({ json: { data: ver("VER", st.ver) } }),
+      "GET /v1/reviewSubmissions": () => ({ json: { data: [sub("OLD", st.sub)] } }),
+      "GET /v1/reviewSubmissions/OLD": () => ({ json: { data: sub("OLD", st.sub) } }),
+      "PATCH /v1/reviewSubmissions/OLD": () => ((st.ver = "DEVELOPER_REJECTED"), (st.sub = "COMPLETE"), {}),
+      "GET /v1/builds": { data: [build("9"), build("8")], included: [{ type: "preReleaseVersions", id: "P", attributes: { version: "1.0.0" } }] },
+      "GET /v1/appStoreVersions/VER/build": () => ({ json: { data: build(st.build) } }),
+      "PATCH /v1/appStoreVersions/VER/relationships/build": (b) => ((st.build = (b as { data: { id: string } }).data.id.slice(1)), {}),
+      "GET /v1/appStoreVersions/VER/appStoreVersionLocalizations": { data: [{ type: "appStoreVersionLocalizations", id: "L", attributes: { locale: "ko" } }] },
+      "GET /v1/appStoreVersionLocalizations/L/appScreenshotSets": { data: [{ type: "appScreenshotSets", id: "S" }] },
+      "GET /v1/appScreenshotSets/S/appScreenshots": () => ({ json: { data: [{ type: "appScreenshots", id: "I", attributes: { assetDeliveryState: { state: st.shots } } }] } }),
+      "GET /v1/appStoreVersions/VER/appStoreReviewDetail": { data: { type: "appStoreReviewDetails", id: "RD", attributes: { contactFirstName: "a", contactLastName: "b", contactEmail: "a@b.kr", contactPhone: "+82" } } },
+      "POST /v1/reviewSubmissions": { data: sub("NEW", "READY_FOR_REVIEW") },
+      "GET /v1/reviewSubmissions/NEW/items": { data: [] },
+      ...over,
+    });
+    return { ...asc, st };
+  }
+  async function setup(asc: ReturnType<typeof waiting>, files = FILES) {
+    const s = await slack(files, asc.fetchImpl);
+    const eas = Buffer.from(JSON.stringify(FILES["mobile/eas.json"])).toString("base64");
+    Object.assign(s.deps.github, { headSha: async () => "abc", octokit: { repos: { getContent: async () => ({ data: { content: eas } }) } } });
+    (s.deps.config as { SLACK_ALLOWED_USERS: string[] }).SLACK_ALLOWED_USERS = ["U1"];
+    const go = (value: string, user = "U1") => runReviewSwap(s.deps, value, user, { ts: "1", threadTs: "T" }, async () => undefined);
+    return { ...s, go };
+  }
+  const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+  const value = (blocks?: unknown[]) => JSON.stringify(blocks).match(/"value":"([^"]+)"/)?.[1];
+
+  it("카드는 읽기만 하고, 누르면 취소 → 교체 → 다시 제출 순서로 한다", async () => {
+    const asc = waiting();
+    const s = await setup(asc);
+    await offerReviewSwap(s.deps, s.app, "T");
+    expect(actionIds(s.posts.at(-1)!.blocks)).toEqual(["store_review_swap"]);
+    expect(JSON.stringify(s.posts.at(-1)!.blocks)).toContain("빌드 8");
+    expect(writes(asc.calls)).toEqual([]);
+    const v = value(s.posts.at(-1)!.blocks)!;
+    await expect(s.go(v, "OTHER")).rejects.toThrow("관리자");
+    await s.go(v);
+    expect(writes(asc.calls)).toEqual([
+      "PATCH /v1/reviewSubmissions/OLD",
+      "PATCH /v1/appStoreVersions/VER/relationships/build",
+      "POST /v1/reviewSubmissions",
+      "POST /v1/reviewSubmissionItems",
+      "PATCH /v1/reviewSubmissions/NEW",
+    ]);
+    expect(asc.st.build).toBe("9");
+    expect(s.posts.some((p) => p.text.includes("빌드 9 로 바꿔 다시 제출"))).toBe(true);
+    expect(s.store.listWatchedStoreReviews().map((r) => r.submission_id)).toEqual(["NEW"]);
+  });
+
+  it.each(["IN_REVIEW", "PENDING_DEVELOPER_RELEASE", "READY_FOR_SALE"])("%s 면 바꾸지 않고 알린다", async (state) => {
+    const asc = waiting({}, state);
+    const s = await setup(asc);
+    await offerReviewSwap(s.deps, s.app, "T");
+    expect(s.posts.at(-1)!.text).toContain("바꾸지 않았어요");
+    await expect(s.go("1:123:VER:B9:9:abc")).rejects.toThrow("지금은 바꾸지 않아요");
+    expect(writes(asc.calls)).toEqual([]);
+  });
+
+  it("카드를 본 뒤 main 이 바뀌었거나 권한 문구가 틀렸으면 취소하지 않는다", async () => {
+    const asc = waiting();
+    const s = await setup(asc);
+    await expect(s.go("1:123:VER:B9:9:old")).rejects.toThrow("main 이 바뀌었어요");
+    const bad = await setup(asc, { ...FILES, "mobile/app.json": { expo: { version: "1.0.0", plugins: ["expo-image-picker"] } } });
+    await offerReviewSwap(bad.deps, bad.app, "T");
+    expect(actionIds(bad.posts.at(-1)!.blocks)).toEqual([]);
+    await expect(bad.go("1:123:VER:B9:9:abc")).rejects.toThrow("마이크");
+    expect(writes(asc.calls)).toEqual([]);
+  });
+
+  it("취소한 뒤 멈추면 심사가 취소된 상태라고 알리고, 다시 누르면 이어서 한다", async () => {
+    const asc = waiting();
+    asc.st.shots = "FAILED";
+    const s = await setup(asc);
+    await s.go("1:123:VER:B9:9:abc");
+    expect(s.posts.at(-1)!.text).toContain("심사가 취소된 상태");
+    expect(writes(asc.calls)).not.toContain("POST /v1/reviewSubmissions");
+    asc.st.shots = "COMPLETE";
+    await s.go(value(s.posts.at(-1)!.blocks)!);
+    expect(writes(asc.calls).filter((x) => x === "PATCH /v1/reviewSubmissions/OLD")).toHaveLength(1);
+    expect(writes(asc.calls).at(-1)).toBe("PATCH /v1/reviewSubmissions/NEW");
+  });
+
+  it("지켜보는 심사에 새 빌드가 올라오면 빌드마다 한 번만 묻는다", async () => {
+    const asc = waiting();
+    const s = await setup(asc);
+    s.store.watchStoreReview({ app_id: s.app.id, asc_app_id: "123", submission_id: "OLD", version_id: "VER", version_string: "1.0.0", channel_id: "C1", thread_ts: "T", last_state: "WAITING_FOR_REVIEW/WAITING_FOR_REVIEW" });
+    await pollStoreReviews(s.deps);
+    await pollStoreReviews(s.deps);
+    expect(s.posts.filter((p) => p.text.includes("심사 빌드를 9 로"))).toHaveLength(1);
+    expect(writes(asc.calls)).toEqual([]);
   });
 });

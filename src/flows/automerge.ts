@@ -50,7 +50,7 @@ export async function planChecks(dir: string, files: PrFile[], previewReady: boo
 }
 
 /** PR 을 지금 main 에 합친 상태로 검사한다. 통과하면 null, 아니면 이유 */
-export async function verify(deps: Deps, app: AppRecord, change: ChangeRecord, sha: string, files: PrFile[]): Promise<string | null> {
+export async function verify(deps: Deps, app: AppRecord, change: Pick<ChangeRecord, "id" | "branch" | "preview_url">, sha: string, files: PrFile[]): Promise<string | null> {
   const dir = join(deps.config.WORKSPACE_DIR, app.slug, `verify-${change.id}-${Date.now()}`);
   const home = await mkdtemp(join(tmpdir(), "verify-home-"));
   try {
@@ -85,7 +85,7 @@ export async function verify(deps: Deps, app: AppRecord, change: ChangeRecord, s
 }
 
 /** 머지만으로 심사 중인 iOS 앱이 바뀌는 레포인지 (main push 로 앱 업데이트가 도는 워크플로) */
-async function reviewBlocksMerge(deps: Deps, app: AppRecord, files: PrFile[]): Promise<string | null> {
+export async function reviewBlocksMerge(deps: Deps, app: AppRecord, files: PrFile[]): Promise<string | null> {
   if (!touches(files, "mobile") || (await updateOnPush(deps, app.repo)) !== "all") return null;
   const review = await iosReviewState(deps, app);
   if (review.state === "clear") return null;

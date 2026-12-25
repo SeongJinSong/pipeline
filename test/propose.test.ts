@@ -1,7 +1,7 @@
-import { access, mkdir, mkdtemp } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.js";
 import type { Deps } from "../src/flows/context.js";
 import { approveProposal, type ChangePlan, declineProposal, handleAppRequest, isDirectRequest, isGoAhead, isStop } from "../src/flows/propose.js";
@@ -13,10 +13,12 @@ import { SerialQueue } from "../src/util/serial.js";
 const plan = (over: Partial<ChangePlan> = {}): ChangePlan => ({
   kind: "propose",
   reply: "",
+  brief: "",
   current: "사진을 크게 볼 수만 있어요.",
   recommendation: "크게 보기 화면에 [저장] 버튼을 넣을게요.",
   notes: ["새 앱 빌드가 필요해요."],
   alternatives: ["여러 장 한 번에 저장: 작업이 더 커요."],
+  mockups: [],
   ...over,
 });
 
@@ -127,6 +129,98 @@ describe("개발 전 추천안 확인", () => {
     expect(planCalls).toHaveLength(2);
     expect(builds[0].prompt).toContain("여러 장을 골라 저장할게요.");
     expect(builds[0].prompt).toContain("- 여러 장도 되게 해줘");
+  });
+
+  it("조사·글 요청이면 이슈·개발 없이 앱 정보만 넘겨 초안을 올린다", async () => {
+    const prompts: string[] = [];
+    deps.claude.generate = (async (_s: unknown, _sys: string, prompt: string) => {
+      prompts.push(prompt);
+      return { answer: "아는 분께 먼저 보내요. <!channel>", drafts: [{ title: "카톡", text: "써 봐 주세요 <3" }], sources: [{ title: "규정", url: "https://example.com/r" }, { title: "이상함", url: "javascript:x" }] };
+    }) as never;
+    plans = [plan({ kind: "write", brief: "뜨개 앱이에요.", current: "", recommendation: "" })];
+    await ask("테스터 모집 글 써줘");
+    await vi.waitFor(() => expect(posts.at(-1)!.text).toContain("써 봐 주세요 &lt;3"));
+    expect(prompts[0]).toContain("뜨개 앱이에요.");
+    const answer = posts.at(-2)!.text;
+    expect(answer).not.toContain("<!channel>");
+    expect(answer).toContain("<https://example.com/r|규정>");
+    expect(answer).not.toContain("javascript");
+    expect(builds).toHaveLength(0);
+    expect(issues).toHaveLength(0);
+  });
+
+  it("조사가 실패하면 스레드에 알린다", async () => {
+    deps.claude.generate = (async () => { throw new Error("시간 초과"); }) as never;
+    plans = [plan({ kind: "write", brief: "뜨개 앱이에요." })];
+    await ask("마케팅 조사해줘");
+    await vi.waitFor(() => expect(posts.at(-1)!.text).toContain("시간 초과"));
+  });
+
+  describe("화면 시안", () => {
+    const album = { title: "앨범 · 크게 보기", html: "<style>.b{color:red}</style><button class=b>저장</button>" };
+    let uploads: Array<{ files: Array<{ title: string }>; posted: number }>;
+    let rendered: string[];
+    let renderFails: boolean;
+
+    beforeEach(() => {
+      uploads = [];
+      rendered = [];
+      renderFails = false;
+      deps.renderHtml = async (html) => {
+        if (renderFails) throw new Error("브라우저를 띄우지 못했어요");
+        rendered.push(html);
+        return { data: Buffer.from("jpg"), height: 800 };
+      };
+      deps.notifier.upload = async (_c, _t, files) => void uploads.push({ files, posted: posts.filter((p) => JSON.stringify(p.blocks ?? []).includes("proposal_go")).length });
+    });
+
+    it("버튼보다 먼저 올리고, 확정하면 개발 에이전트가 커밋되지 않는 파일로 받는다", async () => {
+      plans = [plan({ mockups: [album] })];
+      let seen = "";
+      const run = deps.runAgent;
+      deps.runAgent = async (o) => {
+        if (!o.readOnly) seen = await readFile(join(o.cwd, ".git/mockups/1.html"), "utf8");
+        return run(o);
+      };
+      await ask("앨범에 저장 버튼이 있으면 좋겠어");
+      expect(uploads).toMatchObject([{ files: [{ title: "앨범 · 크게 보기" }], posted: 0 }]);
+      expect(rendered[0]).toContain(album.html);
+      expect(card()).toBeTruthy();
+      await ask("진행해");
+      expect(seen).toContain(album.html);
+      expect(builds[0].prompt).toContain(".git/mockups/1.html: 앨범 · 크게 보기");
+      expect(issues[0]).not.toContain("<button");
+    });
+
+    it("고칠 때 앞의 시안을 넘기고, 그대로인 시안은 다시 올리지 않는다", async () => {
+      plans = [plan({ mockups: [album] }), plan({ reply: "네, 한 장씩이에요.", mockups: [album] }), plan({ mockups: [{ ...album, html: "<b>큰 버튼</b>" }] })];
+      await ask("저장 버튼이 있으면 좋겠어");
+      await ask("한 장씩 저장돼?");
+      expect(planCalls[1].prompt).toContain(album.html);
+      expect(uploads).toHaveLength(1);
+      await ask("버튼을 더 크게");
+      expect(uploads).toHaveLength(2);
+    });
+
+    it("그림을 못 만들어도 추천안과 버튼은 올라간다", async () => {
+      renderFails = true;
+      plans = [plan({ mockups: [album] })];
+      await ask("저장 버튼이 있으면 좋겠어");
+      expect(uploads).toHaveLength(0);
+      expect(posts.some((p) => p.text.includes("시안 그림을 올리지 못했어요"))).toBe(true);
+      expect(card()).toBeTruthy();
+    });
+
+    it("시안이 생기기 전에 저장한 추천안도 확정할 수 있다", async () => {
+      plans = [plan()];
+      await ask("저장 버튼이 있으면 좋겠어");
+      const p = deps.store.getOpenProposal(app.id, "T1")!;
+      const { mockups: _none, ...old } = JSON.parse(p.plan_json);
+      deps.store.updateProposal(p.id, { plan_json: JSON.stringify(old) });
+      await ask("진행해");
+      expect(builds).toHaveLength(1);
+      expect(builds[0].prompt).not.toContain("확정한 화면 시안");
+    });
   });
 
   it("질문이면 이슈·개발 없이 답만 한다", async () => {

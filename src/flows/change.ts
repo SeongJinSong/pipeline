@@ -17,6 +17,7 @@ import { offerIosBuildAfterMerge } from "./iosbuild.js";
 import { offerBackendDeploy } from "./backenddeploy.js";
 import { watchAppPreview } from "./apppreview.js";
 import { addToBoard, assessRisk, openRequestIssue, planPrompt, prBody, preparePlanDoc, recordAgentSummary } from "./tracking.js";
+import { saveMockups, type Mockup } from "./mockup.js";
 import { announceLoopEnd, reviewEnabled, scheduleReview } from "./review.js";
 
 export interface ChangeArgs {
@@ -29,6 +30,8 @@ export interface ChangeArgs {
   reviewId?: number;
   /** 요청 메시지에 붙인 이미지(스크린샷). 에이전트가 slack_read_image 로 연다 */
   images?: SlackFileLike[];
+  /** 사람이 확정한 화면 시안. 에이전트가 보고 만든다 (docs/plans/0038) */
+  mockups?: Mockup[];
 }
 
 /**
@@ -163,6 +166,7 @@ async function runChange(deps: Deps, app: AppRecord, args: ChangeArgs): Promise<
         (fromReview ? buildReviewFixPrompt(app, change, request, reviewRound) : buildPrompt(app, change, request, continuing)) +
         (followUp ? followUpPrompt(followUp, carried) : "") +
         (tools ? whereaboutsPrompt(channel, threadTs, change.issue_number) + imagesPrompt(args.images) : "") +
+        (await saveMockups(dir, args.mockups)) +
         planPrompt(plan),
       mcpServers: tools ? tools.servers : undefined,
       onProgress: (line) => {
@@ -564,6 +568,7 @@ async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecor
     await mkdir(dir, { recursive: true });
     await deps.github.clone(app.repo, dir);
     const note = await deployEc2Backend(deps.config, app, dir);
+    if (note?.startsWith(BACKEND_DEPLOYED)) deps.store.updateApp(app.id, { deployed_sha: await deps.github.headSha(dir) });
     if (note) await deps.notifier.post(app.slack_channel_id, note, { threadTs: change.slack_thread_ts });
     return !note || note.startsWith(BACKEND_DEPLOYED);
   } catch (err) {
@@ -580,7 +585,7 @@ async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecor
 }
 
 /** 머지된 기본 브랜치가 앱인토스 미니앱이면 번들을 올린다. 사용자 공개(출시)는 콘솔에서 사람이 한다 */
-async function releaseTossBundle(deps: Deps, app: AppRecord, change: ChangeRecord, sha: string): Promise<void> {
+export async function releaseTossBundle(deps: Deps, app: AppRecord, change: Pick<ChangeRecord, "id" | "pr_number" | "request" | "slack_thread_ts">, sha: string): Promise<void> {
   if (!deps.toss) return;
   try {
     const memo = `main ${sha.slice(0, 7)} · PR #${change.pr_number} ${firstLine(change.request).slice(0, 80)}`;

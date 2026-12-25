@@ -4,9 +4,12 @@ import type { WebClient } from "@slack/web-api";
 import { approveChange, isDeployRequest, offerDeploy, rejectChange } from "../flows/change.js";
 import { cancelBackendDeploy, isBackendDeployRequest, linkBackend, offerBackendDeploy, parseBackendLink, runBackendDeploy } from "../flows/backenddeploy.js";
 import { isAdmin } from "../flows/automerge.js";
+import { isBundleRequest, offerBundle, parseHoldRequest, runBundle, setHold } from "../flows/bundle.js";
+import { isReviewSwapRequest, offerReviewSwap, runReviewSwap } from "../flows/reviewswap.js";
 import { isRevertRequest, revertLast } from "../flows/revert.js";
 import { isPlayUploadRequest, uploadToClosedTest } from "../flows/playtest.js";
 import { parseSettingRequest, runSetting } from "../flows/appsettings.js";
+import { handleTodo, parseTodo } from "../flows/todo.js";
 import { inviteTester, isTesterRequest } from "../flows/testers.js";
 import { describeError } from "../util/errors.js";
 import { isStatsRequest, parseLogRequest, showLogs, showStats } from "../flows/appstatus.js";
@@ -47,6 +50,8 @@ import {
   ACTION_REVIEW_SUBMIT,
   ACTION_REVIEW_CANCEL,
   ACTION_REVIEW_RELEASE,
+  ACTION_REVIEW_SWAP,
+  ACTION_BUNDLE_GO,
   ACTION_APP_SETUP_CANCEL,
   ACTION_APPROVE,
   ACTION_DELETE,
@@ -374,6 +379,31 @@ export function createSlackApp(
     const target = deps.store.getAppByChannel(event.channel);
     if (target) {
       if (!text && !images.length) return;
+      // "할 일: …", "할 일 보여줘", "할 일 12번 끝" (docs/plans/0039)
+      const todo = images.length ? null : parseTodo(text);
+      if (todo) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void handleTodo(full, target, { threadTs, userId: user, command: todo }).catch(fail("todo"));
+        return;
+      }
+      // "지금까지 한 거 내줘": 묶어서 낼 목록. 버튼은 관리자에게만 (docs/plans/0040)
+      if (!images.length && isBundleRequest(text)) {
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void offerBundle(full, target, threadTs, { admin: isAdmin(deps, user) }).catch(fail("bundle"));
+        return;
+      }
+      // "145번은 보류해줘" / "심사 빌드 바꿔줘": 관리자만
+      const hold = images.length ? null : parseHoldRequest(text);
+      const swap = !images.length && isReviewSwapRequest(text);
+      if (hold || swap) {
+        if (!isAdmin(deps, user)) {
+          await reply("PR 보류와 심사 빌드 바꾸기는 관리자(SLACK_ALLOWED_USERS)만 할 수 있어요.");
+          return;
+        }
+        await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
+        void (hold ? setHold(full, target, threadTs, hold) : offerReviewSwap(full, target, threadTs)).catch(fail("bundle"));
+        return;
+      }
       // "앱 출시 준비해줘": 대상 버튼. 시작은 관리자만 (docs/plans/0022)
       if (!images.length && isAppSetupRequest(text)) {
         await client.reactions.add({ channel: event.channel, timestamp: event.ts, name: "eyes" }).catch(() => undefined);
@@ -740,6 +770,8 @@ export function createSlackApp(
     [ACTION_REVIEW_SUBMIT, runReviewSubmit],
     [ACTION_REVIEW_CANCEL, runReviewCancel],
     [ACTION_REVIEW_RELEASE, runReviewRelease],
+    [ACTION_REVIEW_SWAP, runReviewSwap],
+    [ACTION_BUNDLE_GO, runBundle],
   ] as const) {
     app.action(id, async ({ ack, body, action, respond }) => {
       await ack();
