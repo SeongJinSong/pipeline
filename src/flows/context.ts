@@ -50,8 +50,8 @@ export interface Deps {
   reviewerNotifier?: Notifier;
   /** 디피 (세 번째 Slack 앱): 디피 앱 토큰으로 글·파일을 올린다. 없으면 디피는 꺼져 있다 */
   designerNotifier?: Notifier;
-  /** 봇이 만든 HTML 을 그림으로 (헤드리스 Chromium). 디피 상세페이지 초안 */
-  renderHtml?(html: string, o: { width: number }): Promise<{ data: Buffer; height: number }>;
+  /** 봇이 만든 HTML 을 그림으로 (헤드리스 Chromium). 디피 상세페이지 초안, 파피 화면 시안 */
+  renderHtml?(html: string, o: { width: number; maxHeight?: number; scale?: number }): Promise<{ data: Buffer; height: number }>;
   /** 코드 수정 에이전트에게 줄 읽기 전용 도구(Slack·GitHub 이슈). 작업마다 grant → 끝나면 revoke */
   agentTools?: { grant(scope: ToolScope): Promise<ToolGrant> };
   /** 에이전트가 browser_screenshot 으로 찍은 화면 (grant 별). 작업이 끝나면 스레드에 올린다 */
