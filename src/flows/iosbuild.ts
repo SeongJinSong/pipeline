@@ -118,7 +118,7 @@ export function isIosBuildRequest(text: string): boolean {
   return target && verb;
 }
 
-interface Poll {
+export interface Poll {
   /** 테스트에서 줄인다 */
   intervalMs?: number;
   maxWaitMs?: number;
@@ -341,12 +341,45 @@ export async function updateOnPush(deps: Deps, repo: string): Promise<"none" | "
   return /github\.event_name == 'push' && 'android'/.test(found.yaml) ? "android" : "all";
 }
 
-/** 버튼 없이 EAS 업데이트를 보낸다 (자동 배포, docs/plans/0033). 워크플로가 없으면 false */
-export async function runUpdateNow(deps: Deps, place: BuildPlace, userId: string, poll: Poll = {}): Promise<boolean> {
+/** 버튼 없이 EAS 업데이트를 보낸다 (자동 배포, docs/plans/0033). 워크플로가 없으면 null. platform 은 워크플로에 그 입력이 있을 때만 쓰인다 */
+export async function runUpdateNow(deps: Deps, place: BuildPlace, userId: string, poll: Poll = {}, platform?: "android" | "all"): Promise<BuildResult | null> {
   const target = BUILD_TARGETS.find((t) => t.key === "ota")!;
-  if (!(await findWorkflow(deps, place.repo, target))) return false;
-  await runTarget(deps, place, target, userId, poll);
-  return true;
+  if (!(await findWorkflow(deps, place.repo, target))) return null;
+  return runTarget(deps, place, platform ? { ...target, inputs: { platform } } : target, userId, poll);
+}
+
+/** 앱 업데이트 워크플로가 있는지, 안드로이드에만 보낼 수 있는지 (platform 입력) */
+export async function updateWorkflow(deps: Deps, repo: string): Promise<{ exists: boolean; choosesPlatform: boolean }> {
+  const found = await findWorkflow(deps, repo, BUILD_TARGETS.find((t) => t.key === "ota")!);
+  return { exists: Boolean(found), choosesPlatform: Boolean(found && declaredInputs(found.yaml)?.has("platform")) };
+}
+
+/** 이 대상들의 워크플로가 main 에서 마지막으로 성공한 실행. 없으면 undefined */
+export async function lastSuccess(deps: Deps, repo: string, keys: string[]): Promise<{ sha: string; at: string } | undefined> {
+  const runs: Array<{ sha: string; at: string }> = [];
+  for (const t of BUILD_TARGETS.filter((x) => keys.includes(x.key))) {
+    const found = await findWorkflow(deps, repo, t);
+    if (!found) continue;
+    const { data } = await deps.github.octokit.actions.listWorkflowRuns({ ...split(repo), workflow_id: found.file, status: "success", branch: "main", per_page: 1 });
+    const r = data.workflow_runs[0];
+    if (r) runs.push({ sha: r.head_sha, at: r.created_at });
+  }
+  return runs.sort((a, b) => b.at.localeCompare(a.at))[0];
+}
+
+/** 머지로 시작된 앱 업데이트가 끝날 때까지 기다린다. 그 커밋의 실행 결과를 돌려준다 (못 찾거나 시간이 지나면 undefined) */
+export async function waitPushUpdate(deps: Deps, repo: string, sha: string, poll: Poll = {}): Promise<string | undefined> {
+  const found = await findWorkflow(deps, repo, BUILD_TARGETS.find((t) => t.key === "ota")!);
+  if (!found) return undefined;
+  const sleep = poll.sleep ?? defaultSleep;
+  for (let i = 0; i < 80; i++) {
+    await sleep(poll.intervalMs ?? 15_000);
+    const { data } = await deps.github.octokit.actions.listWorkflowRuns({ ...split(repo), workflow_id: found.file, event: "push", head_sha: sha, per_page: 1 });
+    const r = data.workflow_runs[0];
+    if (r?.status === "completed") return r.conclusion ?? undefined;
+    if (!r && i >= 12) return undefined;
+  }
+  return undefined;
 }
 
 export interface BuildResult {

@@ -195,7 +195,39 @@ export class GitHub {
       merged: Boolean(data.merged),
       mergeSha: data.merge_commit_sha ?? null,
       headSha: data.head.sha,
+      title: data.title,
+      draft: Boolean(data.draft),
     };
+  }
+
+  /** 열린 PR 전부 (번호 순) */
+  async listOpenPrs(fullName: string): Promise<OpenPr[]> {
+    const [owner, repo] = fullName.split("/");
+    const prs = await this.octokit.paginate(this.octokit.pulls.list, { owner, repo, state: "open", per_page: 100 });
+    return prs
+      .map((p) => ({
+        number: p.number,
+        title: p.title,
+        draft: Boolean(p.draft),
+        headSha: p.head.sha,
+        branch: p.head.ref,
+        base: p.base.ref,
+        fork: p.head.repo?.full_name.toLowerCase() !== fullName.toLowerCase(),
+      }))
+      .sort((a, b) => a.number - b.number);
+  }
+
+  async renamePr(fullName: string, prNumber: number, title: string): Promise<void> {
+    const [owner, repo] = fullName.split("/");
+    await this.octokit.pulls.update({ owner, repo, pull_number: prNumber, title });
+  }
+
+  /** base 뒤로 main 에 들어간 커밋과 바뀐 파일. GitHub 는 파일을 300개까지만 준다 (그때 capped) */
+  async changesSince(fullName: string, base: string): Promise<{ commits: string[]; files: PrFile[]; capped: boolean }> {
+    const [owner, repo] = fullName.split("/");
+    const { data } = await this.octokit.repos.compareCommits({ owner, repo, base, head: "main" });
+    const files = (data.files ?? []).map((f) => ({ filename: f.filename, previous: f.previous_filename, changes: f.changes, patch: f.patch }));
+    return { commits: data.commits.map((c) => `${c.sha.slice(0, 7)} ${c.commit.message.split("\n")[0]}`), files, capped: files.length >= 300 };
   }
 
   /** base 커밋 뒤로 head(브랜치) 에만 있는 커밋 수. 브랜치가 없으면 0 */
@@ -266,6 +298,20 @@ export interface PrInfo {
   mergeSha: string | null;
   /** PR 이 머지·닫힐 때의 브랜치 끝. 그 뒤에 같은 브랜치에 올린 커밋은 PR 에 안 들어간다 */
   headSha: string;
+  title: string;
+  draft: boolean;
+}
+
+export interface OpenPr {
+  number: number;
+  title: string;
+  draft: boolean;
+  headSha: string;
+  branch: string;
+  /** 머지될 브랜치 */
+  base: string;
+  /** 다른 레포(포크)에서 온 PR */
+  fork: boolean;
 }
 
 export async function configureGitIdentity(dir: string): Promise<void> {

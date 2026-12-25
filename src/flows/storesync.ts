@@ -80,6 +80,8 @@ export interface SyncInput {
   appVersion?: string;
   privacyPolicyUrl?: string;
   phone?: string;
+  /** 이미 정해 둔 출시 방식(자동·수동)을 바꾸지 않는다 */
+  keepRelease?: boolean;
   /** 클론한 레포 (스크린샷 읽기) */
   dir: string;
   check: StoreCheck;
@@ -169,8 +171,8 @@ export async function syncStore(c: AscClient, input: SyncInput): Promise<SyncOut
   const doc = buildId ? await c.get(`/v1/builds/${buildId}?fields[builds]=version`).catch(() => undefined) : undefined;
   if (doc?.data && !Array.isArray(doc.data)) builds.set(doc.data.id, doc.data);
 
-  await step(results, `버전 ${versionString}: 수동 출시·저작권`, async () => {
-    await c.patch(`/v1/appStoreVersions/${v.id}`, { data: { type: "appStoreVersions", id: v.id, attributes: clean({ releaseType: "MANUAL", copyright: info.copyright }) } });
+  await step(results, input.keepRelease ? `버전 ${versionString}: 저작권` : `버전 ${versionString}: 수동 출시·저작권`, async () => {
+    await c.patch(`/v1/appStoreVersions/${v.id}`, { data: { type: "appStoreVersions", id: v.id, attributes: clean({ releaseType: input.keepRelease ? undefined : "MANUAL", copyright: info.copyright }) } });
   });
 
   // 4. 버전 문구
@@ -222,6 +224,30 @@ export async function syncStore(c: AscClient, input: SyncInput): Promise<SyncOut
   }
   const currentBuild = buildId ? String(builds.get(buildId)?.attributes?.version ?? "") || undefined : undefined;
   return { results, versionId: v.id, versionString, currentBuild };
+}
+
+/** 스토어 정보 파일이 없는 레포: 스크린샷만 레포와 같게 한다 */
+export async function syncScreenshots(c: AscClient, versionId: string, dir: string, check: StoreCheck): Promise<SyncResult[]> {
+  const results: SyncResult[] = [];
+  const loc = (await c.list(`/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations`)).find((l) => l.attributes?.locale === LOCALE);
+  if (!loc) return [{ label: "스크린샷", ok: false, note: "한국어 스토어 정보를 찾지 못했어요" }];
+  for (const folder of check.shots) {
+    if (!folder.ok.length || folder.bad.length) continue;
+    await step(results, `스크린샷 ${folder.folder} (${folder.ok.length}장)`, () => syncShots(c, loc.id, DISPLAY_TYPES[folder.folder], join(dir, SHOTS_DIR, folder.folder), folder.ok));
+  }
+  return results;
+}
+
+/** 올린 스크린샷을 애플이 다 처리했는지. 처리 중에 제출하면 거절된다 */
+export async function shotsState(c: AscClient, versionId: string): Promise<"ready" | "processing" | "failed"> {
+  const loc = (await c.list(`/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations`)).find((l) => l.attributes?.locale === LOCALE);
+  if (!loc) return "ready";
+  const states: string[] = [];
+  for (const set of await c.list(`/v1/appStoreVersionLocalizations/${loc.id}/appScreenshotSets`)) {
+    for (const s of await c.list(`/v1/appScreenshotSets/${set.id}/appScreenshots`)) states.push(String((s.attributes?.assetDeliveryState as { state?: string } | undefined)?.state ?? ""));
+  }
+  if (states.includes("FAILED")) return "failed";
+  return states.every((s) => s === "COMPLETE") ? "ready" : "processing";
 }
 
 /** 한 크기의 스크린샷을 레포와 같게. 이미 같은 파일(md5)이 같은 순서면 아무것도 안 한다 */

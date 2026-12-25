@@ -32,6 +32,7 @@ Slack (mujuhoney)
   │    vercel.ts             프로젝트 생성(GitHub 연동), 환경변수, 배포 상태 대기
   ├─ src/flows/automerge.ts  관리자 요청이면 위험 파일 확인(changerisk.ts) → 검사 다시 → 자동 머지 (0033)
   │                          머지 뒤 앱 업데이트는 appupdate.ts, "되돌려줘"는 revert.ts
+  │                          여러 PR 을 묶어 내기는 bundle.ts, 심사 빌드 바꾸기는 reviewswap.ts (docs/plans/0040)
   ├─ src/flows/iosbuild.ts   앱 채널 "iOS/안드로이드/앱 빌드해줘" 또는 앱 코드가 바뀐 PR 머지 뒤 → 대상 고르기 [iOS]/[Android]/[모두] → 앱 레포 <대상>-build.yml 실행(EAS → TestFlight·Play 내부 테스트) → 결과 알림 (0016~0018)
   ├─ src/flows/testers.ts    "테스터 초대 …" → App Store Connect 팀 초대 → 수락하면 내부 그룹에 추가 (0034)
   ├─ src/flows/appsettings.ts "서버 설정 …" → pipeline-app-ops 의 정해 둔 설정만 (0034)

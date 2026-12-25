@@ -27,6 +27,8 @@ export interface AppRecord {
   project_url: string | null;
   /** App Store 심사가 끝나면 보낼 앱 업데이트를 기다리는 스레드 (없으면 null, docs/plans/0033) */
   update_pending: string | null;
+  /** 파피가 운영 서버에 마지막으로 올린 main 커밋 (docs/plans/0040) */
+  deployed_sha: string | null;
   status: AppStatus;
   created_by: string;
   created_at: string;
@@ -166,6 +168,8 @@ export interface StoreReviewRecord {
   last_state: string;
   /** watching | closed */
   status: string;
+  /** [이 빌드로 심사 바꾸기] 를 이미 보여 준 빌드 번호 */
+  offered_build: string | null;
   created_at: string;
 }
 
@@ -313,6 +317,9 @@ export class Store {
     for (const [name, type] of [["auto_ok", "INTEGER NOT NULL DEFAULT 0"], ["merge_sha", "TEXT"], ["merged_at", "TEXT"], ["reverts", "INTEGER"], ["reverted", "INTEGER NOT NULL DEFAULT 0"]]) {
       if (!changeCols.includes(name)) this.db.exec(`ALTER TABLE changes ADD COLUMN ${name} ${type}`);
     }
+    if (!appCols.includes("deployed_sha")) this.db.exec("ALTER TABLE apps ADD COLUMN deployed_sha TEXT");
+    const reviewCols = (this.db.prepare("PRAGMA table_info(store_reviews)").all() as Array<{ name: string }>).map((c) => c.name);
+    if (!reviewCols.includes("offered_build")) this.db.exec("ALTER TABLE store_reviews ADD COLUMN offered_build TEXT");
     if (!appCols.includes("update_pending")) this.db.exec("ALTER TABLE apps ADD COLUMN update_pending TEXT");
   }
 
@@ -400,6 +407,10 @@ export class Store {
          ORDER BY merged_at IS NULL, merged_at DESC, id DESC LIMIT 1`,
       )
       .get(appId, threadTs ?? null, threadTs ?? null) as ChangeRecord | undefined;
+  }
+
+  getChangeByPr(appId: number, prNumber: number): ChangeRecord | undefined {
+    return this.db.prepare(`SELECT * FROM changes WHERE app_id = ? AND pr_number = ? ORDER BY id DESC LIMIT 1`).get(appId, prNumber) as ChangeRecord | undefined;
   }
 
   /** PR 이 main 에 들어갔다. 되돌리는 변경이면 원래 변경에 표시한다 */

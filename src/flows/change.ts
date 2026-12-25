@@ -564,6 +564,7 @@ async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecor
     await mkdir(dir, { recursive: true });
     await deps.github.clone(app.repo, dir);
     const note = await deployEc2Backend(deps.config, app, dir);
+    if (note?.startsWith(BACKEND_DEPLOYED)) deps.store.updateApp(app.id, { deployed_sha: await deps.github.headSha(dir) });
     if (note) await deps.notifier.post(app.slack_channel_id, note, { threadTs: change.slack_thread_ts });
     return !note || note.startsWith(BACKEND_DEPLOYED);
   } catch (err) {
@@ -580,7 +581,7 @@ async function releaseEc2Backend(deps: Deps, app: AppRecord, change: ChangeRecor
 }
 
 /** 머지된 기본 브랜치가 앱인토스 미니앱이면 번들을 올린다. 사용자 공개(출시)는 콘솔에서 사람이 한다 */
-async function releaseTossBundle(deps: Deps, app: AppRecord, change: ChangeRecord, sha: string): Promise<void> {
+export async function releaseTossBundle(deps: Deps, app: AppRecord, change: Pick<ChangeRecord, "id" | "pr_number" | "request" | "slack_thread_ts">, sha: string): Promise<void> {
   if (!deps.toss) return;
   try {
     const memo = `main ${sha.slice(0, 7)} · PR #${change.pr_number} ${firstLine(change.request).slice(0, 80)}`;
