@@ -3,10 +3,12 @@
 //  - SSH: 로그인 성공은 매번 알림(SSH_TRUSTED_IPS 제외), 같은 IP의 실패가 10분에 SSH_FAIL_THRESHOLD회 넘으면 알림
 //  - 서비스: WATCH_UNITS의 systemd 유닛이 멈추거나 재시작하면 알림, 복구되면 알림
 //  - 자원: 디스크 사용률 DISK_ALERT_PCT% 이상, 남은 메모리 MEM_ALERT_PCT% 이하, 스왑 사용률 SWAP_ALERT_PCT% 이상이면 알림
+//  - CPU: 최근 CPU_ALERT_MINUTES분 평균이 CPU_ALERT_PCT% 이상이면 알림
 // 필요 권한: journal 읽기(systemd-journal 그룹), systemctl show(일반 사용자 가능)
 
 const fs = require('fs');
 const { spawn, execFile } = require('child_process');
+const { CLEAR_MARGIN, parseCpu, cpuWindow, level, dailyStat } = require('./usage');
 
 function num(v, d) { const n = Number(v); return Number.isFinite(n) && v !== '' && v != null ? n : d; }
 function log(...a) { console.log(new Date().toISOString(), ...a); }
@@ -27,6 +29,8 @@ function start({ slack, server }) {
     diskPct: num(process.env.DISK_ALERT_PCT, 85),
     memPct: num(process.env.MEM_ALERT_PCT, 10),
     swapPct: num(process.env.SWAP_ALERT_PCT, 50),
+    cpuPct: num(process.env.CPU_ALERT_PCT, 45),
+    cpuMinutes: num(process.env.CPU_ALERT_MINUTES, 10),
   };
   const tag = `*[${server}]*`;
   const sshDaily = { fails: 0, ips: {} };
@@ -124,6 +128,7 @@ function start({ slack, server }) {
 
   // ---------- 디스크, 메모리, 스왑 ----------
   const resAlert = new Map(); // key -> bool (알림 상태)
+  const memDay = dailyStat(); // 남은 메모리 %
 
   function edge(key, bad, onMsg, offMsg) {
     const was = resAlert.get(key) || false;
@@ -149,6 +154,7 @@ function start({ slack, server }) {
       const avail = num((mi.match(/MemAvailable:\s+(\d+)/) || [])[1], 0);
       if (total) {
         const pct = (avail / total) * 100;
+        memDay.add(pct);
         edge('mem', pct <= CFG.memPct,
           `:warning: ${tag} 남은 메모리 ${pct.toFixed(0)}% (${Math.round(avail / 1024)}MB). 앱이 강제 종료될 수 있어요.`,
           `:white_check_mark: ${tag} 남은 메모리가 ${pct.toFixed(0)}%로 회복됐어요.`);
@@ -164,20 +170,43 @@ function start({ slack, server }) {
     } catch (e) { log('meminfo failed', e.message); }
   }
 
+  // ---------- CPU ----------
+  const cpuAvg = cpuWindow(CFG.cpuMinutes);
+  const cpuLevel = level();
+  const cpuDay = dailyStat();
+
+  function checkCpu() {
+    try {
+      const ticks = parseCpu(fs.readFileSync('/proc/stat', 'utf8'));
+      const pct = ticks && cpuAvg(ticks);
+      if (pct == null) return;
+      cpuDay.add(pct);
+      const c = cpuLevel(pct >= CFG.cpuPct, pct < CFG.cpuPct - CLEAR_MARGIN);
+      if (c === 'on') slack(`:fire: ${tag} CPU 가 최근 ${CFG.cpuMinutes}분 평균 ${pct.toFixed(0)}%예요. 오래 도는 작업이 있는지 확인해 보세요.`);
+      if (c === 'off') slack(`:white_check_mark: ${tag} CPU 가 ${pct.toFixed(0)}%로 내려왔어요.`);
+    } catch (e) { log('cpu check failed', e.message); }
+  }
+
   followSsh();
   checkUnits();
   checkResources();
+  checkCpu();
   setInterval(checkUnits, 60000);
+  setInterval(checkCpu, 60000);
   setInterval(checkResources, 5 * 60000);
   log('host-watch started', { server, units: CFG.units, sshUnit: CFG.sshUnit });
 
   return {
-    // 일일 요약에 붙일 SSH 실패 통계 (가져가면 비움)
+    // 일일 요약에 붙일 자원 사용량과 SSH 실패 통계 (가져가면 비움)
     takeDaily(topN = 10) {
-      if (!sshDaily.fails) return '';
-      const top = Object.entries(sshDaily.ips).sort((a, b) => b[1] - a[1]).slice(0, topN);
-      const text = `\n*[${server}] SSH 로그인 실패* 총 ${sshDaily.fails}건\nIP: ` + top.map(([ip, n]) => `${ip} ${n}`).join(', ');
-      sshDaily.fails = 0; sshDaily.ips = {};
+      const c = cpuDay.take(), m = memDay.take();
+      let text = '';
+      if (c && m) text += `\n${tag} CPU 평균 ${c.avg.toFixed(0)}%, 최고 ${c.max.toFixed(0)}% · 남은 메모리 평균 ${m.avg.toFixed(0)}%, 최저 ${m.min.toFixed(0)}%`;
+      if (sshDaily.fails) {
+        const top = Object.entries(sshDaily.ips).sort((a, b) => b[1] - a[1]).slice(0, topN);
+        text += `\n*[${server}] SSH 로그인 실패* 총 ${sshDaily.fails}건\nIP: ` + top.map(([ip, n]) => `${ip} ${n}`).join(', ');
+        sshDaily.fails = 0; sshDaily.ips = {};
+      }
       return text;
     },
     _onSshLine: onSshLine,

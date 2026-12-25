@@ -98,5 +98,41 @@ class SwapTest(unittest.TestCase):
         self.assertTrue(self.run_main([60])[0])
 
 
+class CpuTest(unittest.TestCase):
+    def test_ticks(self):
+        with tempfile.NamedTemporaryFile("w") as f:
+            f.write("cpu  10 1 5 80 4 0 0 0 0 0\ncpu0 1 1 1 1 1 1 1 1 0 0\n")
+            f.flush()
+            self.assertEqual(host_check.cpu_ticks(f.name), [16, 100])
+
+    def run_main(self, busy, **env):
+        """1분(100 tick)마다의 사용률을 차례로 주고 보낸 글을 모은다."""
+        out, ticks = [], [0, 0]
+        with tempfile.TemporaryDirectory() as d:
+            env = {"STATE_FILE": f"{d}/s.json", "SERVER_NAME": "s", "CPU_ALERT_MINUTES": "3", "CPU_ALERT_PCT": "80", **env}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch("sys.argv", ["host_check.py"]), \
+                 mock.patch.object(host_check, "disk_used_pct", return_value=10), \
+                 mock.patch.object(host_check, "mem_pcts", return_value=(50, None)), \
+                 mock.patch.object(host_check, "send", lambda _, text: out.append(text)):
+                for b in busy:
+                    # 음수는 재부팅
+                    ticks = [0, 0] if b < 0 else [ticks[0] + b, ticks[1] + 100]
+                    n = len(out)
+                    with mock.patch.object(host_check, "cpu_ticks", return_value=ticks):
+                        host_check.main()
+                    if len(out) == n:
+                        out.append("")
+        return [bool(m) for m in out]
+
+    def test_short_spike_is_silent(self):
+        self.assertFalse(any(self.run_main([5, 5, 5, 100, 100, 5, 5, 5])))
+
+    def test_sustained_alerts_once_then_recovers(self):
+        self.assertEqual(self.run_main([90, 90, 90, 90, 90, 75, 75, 75, 0]), [False] * 3 + [True] + [False] * 4 + [True])
+
+    def test_reboot_resets(self):
+        self.assertFalse(any(self.run_main([90, 90, 90, -1, 90, 90])))
+
+
 if __name__ == "__main__":
     unittest.main()
