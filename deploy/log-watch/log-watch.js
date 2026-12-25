@@ -72,6 +72,7 @@ function safeIp(ip) {
 let startupScanDone = false;
 let host = null;
 let rds = null;
+let cdn = null;
 let state = { since: Date.now(), lastDailySent: null, counts: {} };
 // counts[app] = { '404': { paths: {p: n}, ips: {ip: n}, total }, '400': {...} }
 
@@ -262,7 +263,7 @@ function maybeSendDaily() {
   const today = kstDateKey(now);
   if (now.getUTCHours() >= CFG.dailyHourKst && state.lastDailySent !== today) {
     const since = state.since ? new Date(state.since + 9 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ') : '?';
-    slack(buildDailySummary(state.counts, `${since} ~ ${today.slice(5)} ${CFG.dailyHourKst}:00 KST`, (host ? host.takeDaily(CFG.topN) : '') + (rds ? rds.takeDaily() : '')));
+    slack(buildDailySummary(state.counts, `${since} ~ ${today.slice(5)} ${CFG.dailyHourKst}:00 KST`, (host ? host.takeDaily(CFG.topN) : '') + (rds ? rds.takeDaily() : '') + (cdn ? cdn.takeDaily() : '')));
     state.counts = {};
     state.since = Date.now();
     state.lastDailySent = today;
@@ -339,6 +340,8 @@ function main() {
   loadState();
   if (CFG.hostWatch) host = require('./host-watch').start({ slack, server: CFG.server });
   rds = require('./rds-watch').start({ slack }); // RDS_INSTANCE 가 있을 때만
+  if (!state.cdn) state.cdn = {};
+  cdn = require('./cdn-watch').start({ slack, store: state.cdn, save: () => { stateDirty = true; } }); // CDN_DISTRIBUTIONS 가 있을 때만
   scanDir();
   startupScanDone = true;
   setInterval(tick, CFG.pollMs);
