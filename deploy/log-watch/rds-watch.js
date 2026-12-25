@@ -51,20 +51,10 @@ async function credentials() {
   return cached;
 }
 
-// 최근 minutes 개의 1분 값 평균. CloudWatch 는 몇 분 늦게 쌓여서 조회 구간은 더 넓게 잡는다
-async function readMetrics({ region, db, minutes }) {
+// start, end 는 초 단위. cdn-watch.js 도 쓴다
+async function getMetricData({ region, queries, start, end }) {
   const host = `monitoring.${region}.amazonaws.com`;
-  const end = Math.floor(Date.now() / 1000);
-  const query = (Id, MetricName) => ({
-    Id,
-    MetricStat: { Metric: { Namespace: 'AWS/RDS', MetricName, Dimensions: [{ Name: 'DBInstanceIdentifier', Value: db }] }, Period: 60, Stat: 'Average' },
-  });
-  const body = JSON.stringify({
-    MetricDataQueries: [query('cpu', 'CPUUtilization'), query('mem', 'FreeableMemory')],
-    StartTime: end - (minutes + 10) * 60,
-    EndTime: end,
-    ScanBy: 'TimestampDescending',
-  });
+  const body = JSON.stringify({ MetricDataQueries: queries, StartTime: start, EndTime: end, ScanBy: 'TimestampDescending' });
   const headers = { 'content-type': 'application/x-amz-json-1.0', 'x-amz-target': 'GraniteServiceVersion20100801.GetMetricData' };
   const res = await fetch(`https://${host}/`, {
     method: 'POST',
@@ -75,7 +65,18 @@ async function readMetrics({ region, db, minutes }) {
   const data = await res.json().catch(() => ({}));
   // 오류 본문에는 계정·역할 ARN 이 들어 있어서 종류만 남긴다
   if (!res.ok) throw new Error(`CloudWatch ${res.status} ${String(data.__type || '').split('#').pop().replace(/\W/g, '')}`.trim());
-  return summarize(data, minutes);
+  return data;
+}
+
+// 최근 minutes 개의 1분 값 평균. CloudWatch 는 몇 분 늦게 쌓여서 조회 구간은 더 넓게 잡는다
+async function readMetrics({ region, db, minutes }) {
+  const end = Math.floor(Date.now() / 1000);
+  const query = (Id, MetricName) => ({
+    Id,
+    MetricStat: { Metric: { Namespace: 'AWS/RDS', MetricName, Dimensions: [{ Name: 'DBInstanceIdentifier', Value: db }] }, Period: 60, Stat: 'Average' },
+  });
+  const queries = [query('cpu', 'CPUUtilization'), query('mem', 'FreeableMemory')];
+  return summarize(await getMetricData({ region, queries, start: end - (minutes + 10) * 60, end }), minutes);
 }
 
 function summarize(data, minutes) {
@@ -143,7 +144,7 @@ function start({ slack }) {
   return w;
 }
 
-module.exports = { start, sign, summarize, config, createChecker };
+module.exports = { start, sign, getMetricData, summarize, config, createChecker };
 
 if (require.main === module && process.argv.includes('--once')) {
   readMetrics(config()).then(

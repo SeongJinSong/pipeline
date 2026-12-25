@@ -99,3 +99,67 @@ describe("rds-watch", () => {
     expect(() => summarize({}, 10)).toThrow();
   });
 });
+
+describe("cdn-watch", () => {
+  const cdn = require("../deploy/log-watch/cdn-watch.js");
+  const cfg = { ids: ["E1"], freeGb: 1000, freeRequests: 10_000_000 };
+  const setup = (store: Record<string, unknown> = {}) => {
+    const sent: string[] = [];
+    const env = { now: new Date("2027-01-15T00:00:00Z"), use: { gb: 0, requests: 0 } as { gb: number; requests: number } | Error };
+    const w = cdn.createChecker({
+      slack: (t: string) => sent.push(t), cfg, store, clock: () => env.now,
+      read: async () => { if (env.use instanceof Error) throw env.use; return env.use; },
+    });
+    return { sent, env, w, store };
+  };
+
+  it("배포 ID 가 없으면 꺼지고, 여러 개와 잘못된 한도 값을 받는다", () => {
+    expect(cdn.config({}).ids).toEqual([]);
+    expect(cdn.config({ CDN_DISTRIBUTIONS: "E1 E2,E3", CDN_FREE_GB: "" })).toEqual({ ids: ["E1", "E2", "E3"], freeGb: 1000, freeRequests: 10_000_000 });
+  });
+
+  it("여러 배포의 하루 합계를 더하고, 비어 있으면 0", () => {
+    const data = { MetricDataResults: [{ Id: "bytes0", Values: [1, 2] }, { Id: "requests0", Values: [9] }, { Id: "bytes1", Values: [4] }] };
+    expect(cdn.total(data, "bytes")).toBe(7);
+    expect(cdn.total({}, "bytes")).toBe(0);
+    expect(cdn.buildQueries(["E1", "E2"]).map((q: { Id: string }) => q.Id)).toEqual(["bytes0", "requests0", "bytes1", "requests1"]);
+  });
+
+  it("50·90·100% 를 넘을 때 한 번씩만 알리고, 달이 바뀌면 다시 센다", async () => {
+    const { sent, env, w } = setup();
+    for (const gb of [499, 500, 700, 900, 999, 1000, 1200]) { env.use = { gb, requests: 0 }; await w.check(); }
+    expect(sent).toHaveLength(3);
+    expect(sent[0]).toContain("50%");
+    expect(sent[1]).toContain("90%");
+    expect(sent[2]).toContain("넘었어요. 지금부터");
+    env.now = new Date("2027-02-01T02:00:00Z"); env.use = { gb: 1, requests: 0 }; await w.check();
+    expect(sent).toHaveLength(3);
+    env.use = { gb: 600, requests: 0 }; await w.check();
+    expect(sent).toHaveLength(4);
+  });
+
+  it("전송량이 적어도 요청 수가 한도에 가까우면 알린다", async () => {
+    const { sent, env, w } = setup();
+    env.use = { gb: 20, requests: 9_100_000 }; await w.check();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("90%");
+  });
+
+  it("재시작해도 이미 보낸 단계는 다시 보내지 않는다", async () => {
+    const a = setup(); a.env.use = { gb: 550, requests: 0 }; await a.w.check();
+    const b = setup(a.store); b.env.use = { gb: 560, requests: 0 }; await b.w.check();
+    expect(a.sent).toHaveLength(1);
+    expect(b.sent).toHaveLength(0);
+  });
+
+  it("세 번 연속 못 읽으면 한 번, 다시 읽으면 한 번 알린다", async () => {
+    const { sent, env, w } = setup();
+    expect(w.takeDaily()).toBe("");
+    env.use = new Error("CloudWatch 400 AccessDenied");
+    for (let i = 0; i < 4; i++) await w.check();
+    expect(sent).toHaveLength(1);
+    env.use = { gb: 1.25, requests: 1234 }; await w.check();
+    expect(sent).toHaveLength(2);
+    expect(w.takeDaily()).toContain("1월 전송 1.3GB / 1,000GB · 요청 1,234건");
+  });
+});
