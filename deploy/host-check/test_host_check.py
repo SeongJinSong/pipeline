@@ -134,5 +134,47 @@ class CpuTest(unittest.TestCase):
         self.assertFalse(any(self.run_main([90, 90, 90, -1, 90, 90])))
 
 
+class DailyTest(unittest.TestCase):
+    AT9 = 1798243200  # 2026-12-26 09:00 KST
+
+    def test_sends_once_a_day_at_hour(self):
+        h = 3600
+        out, state = [], {}
+        for t, cpu, mem in [(-2 * h, None, 50), (-h, 2, 40), (0, 4, 30), (60, 90, 5), (23 * h, 10, 20), (24 * h, 20, 40)]:
+            msgs, state = host_check.daily(state, cpu, mem, self.AT9 + t, 9)
+            out.append(msgs)
+        self.assertEqual([len(m) for m in out], [0, 0, 1, 0, 0, 1])
+        self.assertIn("CPU 평균 3%, 최고 4% · 남은 메모리 평균 40%, 최저 30%", out[2][0])
+        self.assertIn("CPU 평균 40%, 최고 90% · 남은 메모리 평균 22%, 최저 5%", out[5][0])
+
+    def test_first_run_after_hour_waits_for_tomorrow(self):
+        msgs, state = host_check.daily({}, 1, 50, self.AT9 + 60, 9)
+        self.assertEqual(msgs, [])
+        self.assertEqual(len(host_check.daily(state, 1, 50, self.AT9 + 86400, 9)[0]), 1)
+
+    def test_without_cpu_samples(self):
+        self.assertIn("일일 요약 남은 메모리", host_check.daily({"sent": ""}, None, 50, self.AT9, 9)[0][0])
+
+    def test_failed_send_retries_next_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, out = f"{d}/s.json", []
+            with open(path, "w") as f:
+                json.dump({"daily": {"sent": "2026-12-25"}}, f)
+
+            def run(send):
+                with mock.patch.dict(os.environ, {"STATE_FILE": path, "SERVER_NAME": "s"}, clear=True), \
+                     mock.patch("sys.argv", ["host_check.py"]), mock.patch.object(host_check, "send", send), \
+                     mock.patch.object(host_check, "disk_used_pct", return_value=10), \
+                     mock.patch.object(host_check, "mem_pcts", return_value=(50, None)), \
+                     mock.patch.object(host_check.time, "time", return_value=self.AT9):
+                    host_check.main()
+
+            with self.assertRaises(OSError):
+                run(mock.Mock(side_effect=OSError))
+            run(lambda _, text: out.append(text))
+            run(lambda _, text: out.append(text))
+            self.assertEqual(len(out), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

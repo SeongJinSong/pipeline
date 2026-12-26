@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""서버 상태 점검: 서비스 멈춤·재시작, 디스크, 메모리, 스왑, CPU 를 Slack 으로 알린다.
+"""서버 상태 점검: 서비스 멈춤·재시작, 디스크, 메모리, 스왑, CPU 를 Slack 으로 알리고, 하루 한 번 사용량을 요약한다.
 
 systemd 타이머가 1분마다 한 번 실행한다(상주 메모리 없음). 표준 라이브러리만 쓴다.
 다른 사용자의 user 유닛은 systemctl 로 볼 수 없어서 누구나 읽을 수 있는 cgroup 파일로 본다.
@@ -8,6 +8,7 @@ systemd 타이머가 1분마다 한 번 실행한다(상주 메모리 없음). �
 import json
 import os
 import sys
+import time
 import urllib.request
 
 CGROUP = "/sys/fs/cgroup"
@@ -94,6 +95,27 @@ def cpu_pct(samples, now, minutes):
     return (now[0] - old[0]) / (now[1] - old[1]) * 100, samples
 
 
+def add_stat(stat, value):
+    """하루 통계 [횟수, 합, 최저, 최고] 에 값을 더한다."""
+    n, total, low, high = stat or [0, 0, value, value]
+    return [n + 1, total + value, min(low, value), max(high, value)]
+
+
+def daily(prev, cpu, mem, now, hour):
+    """매일 hour 시(KST)가 지난 첫 실행에 요약을 돌려주고 새로 모은다. (글 목록, 다음 상태)."""
+    kst = time.gmtime(now + 9 * 3600)
+    today = time.strftime("%Y-%m-%d", kst)
+    due = kst.tm_hour >= hour
+    if "sent" not in prev:  # 처음 실행: 오늘 시각이 지났으면 내일부터 보낸다
+        prev = {"sent": today if due else ""}
+    state = {"sent": prev["sent"], "mem": add_stat(prev.get("mem"), mem), "cpu": prev.get("cpu") if cpu is None else add_stat(prev.get("cpu"), cpu)}
+    if not due or state["sent"] == today:
+        return [], state
+    c, m = state["cpu"], state["mem"]
+    cpu_text = f"CPU 평균 {c[1] / c[0]:.0f}%, 최고 {c[3]:.0f}% · " if c else ""
+    return [f":bar_chart: 일일 요약 {cpu_text}남은 메모리 평균 {m[1] / m[0]:.0f}%, 최저 {m[2]:.0f}%"], {"sent": today}
+
+
 def send(webhook, text):
     if not webhook:
         print("[dry-run]", text)
@@ -131,11 +153,13 @@ def main():
     if cpu is not None:
         cpu_bad = cpu >= (cpu_limit - 10 if cpu_was else cpu_limit)  # 10%p 내려와야 풀린다 (기준 근처 반복 알림 방지)
         msgs += check_level(cpu_bad, cpu_was, f":fire: CPU 가 최근 {minutes}분 평균 {cpu:.0f}%예요. 오래 도는 작업이 있는지 확인해 보세요.", f":white_check_mark: CPU 가 {cpu:.0f}%로 내려왔어요.")
+    summary, day = daily(prev.get("daily", {}), cpu, mem, time.time(), int(env("DAILY_HOUR_KST") or 9))
+    msgs += summary
     if msgs:
         send(webhook, f"*[{server}]*\n" + "\n".join(msgs))
     # 전송에 실패하면 예외로 끝나 상태를 저장하지 않는다 → 다음 실행이 다시 알린다
     with open(path + ".tmp", "w") as f:
-        json.dump({"units": units, "disk": disk_bad, "mem": mem_bad, "swap": swap_bad, "cpu": cpu_bad, "cpu_samples": samples}, f)
+        json.dump({"units": units, "disk": disk_bad, "mem": mem_bad, "swap": swap_bad, "cpu": cpu_bad, "cpu_samples": samples, "daily": day}, f)
     os.replace(path + ".tmp", path)
 
 
